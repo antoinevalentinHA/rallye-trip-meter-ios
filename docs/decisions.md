@@ -14,6 +14,8 @@ Une décision par section, avec la raison et ce qui la ferait changer.
 
 Les traces attendues viennent du Kotlin d'origine, compilé sans modification au commit épinglé. Une transcription aurait pu contenir la même erreur que le portage. La CI recalcule ces traces à chaque fois.
 
+Pour l'application complète, aucun code Android ne peut servir de modèle : ses règles d'acquisition n'y sont pas. Un second programme, en Python, les applique d'après le contrat, et le code Android calcule les distances. Une première version du banc demandait à l'application elle-même d'expliquer ses écarts ; elle ne pouvait pas échouer.
+
 ## 4. `CLLocationManager` plutôt que `CLLocationUpdate`
 
 L'interface à délégué donne la précision, le mode d'arrière-plan et la suspension automatique, réglage par réglage. À revoir si Apple la déprécie.
@@ -41,3 +43,7 @@ Pas de générateur à installer. Les dossiers sont synchronisés avec le systè
 ## 10. Tests mutés
 
 Chaque règle critique est violée à dessein par `tools/mutation.py`. Un test qui continue de passer est un test inutile. La campagne distingue les violations vues par les tests de contrat de celles que seul le banc de conformité détecte.
+
+## 11. Exécuteur macOS Intel
+
+Le 30 décembre 2026, GitHub n'attribuait pas d'exécuteur macOS arm64 au dépôt, faute de capacité. La chaîne iOS utilise donc `macos-15-intel`. Le simulateur y tourne en x86_64 ; l'application compilée pour iPhone reste arm64. À revoir quand GitHub retirera ces machines.

@@ -21,7 +21,7 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 | LE-01, LE-02, LE-08, LE-08b, LE-10 | Structure | `CoreLocationSource` transmet des `RawLocationFix` et n'a accès ni à l'état ni aux compteurs |
 | LE-03 | Démontré | « T10 : à 0,5 Hz comme à 1 Hz », « LE-11 : plus de 10 s entre deux positions exploitables » |
 | LE-04, LE-05, LE-06, LE-09, LE-11, LE-14, LE-16 | Démontré | |
-| LE-07 | Partiel | Toute position admise, imprécise ou invalide est horodatée. Une position périmée ne l'est pas : elle ne prouve pas que le GPS reçoit. |
+| LE-07 | Partiel | Toute position admise, imprécise ou invalide est horodatée. Une position périmée, relue ou plus ancienne que la précédente ne l'est pas : elle ne prouve pas que le GPS reçoit. |
 | LE-12 | Adapté | D-30. Arrière-plan : `test2_ArrierePlanEtFermeture` sur simulateur. Écran verrouillé : terrain. |
 | LE-13 | Adapté | D-30. « Déclarations sans lesquelles l'acquisition serait refusée ou suspendue » |
 | LE-15 | Adapté | Les délais utilisent une horloge monotone. Core Location ne date ses positions qu'en heure murale : un recul est détecté (A-5). |
@@ -34,7 +34,7 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 | DE-02, DE-03, DE-04, DE-06, DE-07, DE-08, DE-09, DE-10, DE-11, DE-12, DE-13, DE-14, DE-15, DE-16, DE-18, DE-21, DE-22, DE-25 | Démontré | |
 | DE-05 | Partiel | Vrai pour toute position refusée à l'admission (A-3) et à l'arrêt. En mouvement, une position rejetée par le filtre devient l'ancre, comme l'exige I-AVANCE-MOUV (D-26). |
 | DE-17 | Adapté | « DE-17 : horodatage non croissant refusé ». Exception : après un recul de l'heure de l'iPhone, la mesure repart d'une nouvelle référence (A-5). |
-| DE-19, DE-20 | Adapté | Les 8 verdicts d'Android et 4 motifs de refus remplacent les 4 décisions du contrat. « chaque position ou silence en session active donne exactement un tick motivé » |
+| DE-19, DE-20 | Adapté | Les verdicts d'Android et le sort donné à chaque position (`ios_admission`) remplacent les 4 décisions du contrat. « chaque position ou silence en session active donne exactement un tick motivé » |
 | DE-23 | Adapté | La vitesse affichée ne dépend pas du verdict : elle est nulle sous 0,5 m/s (DE-24) |
 | DE-24 | Partiel | Vitesse native et plancher démontrés. La vitesse calculée de secours n'est pas livrée, comme sur Android ; un tiret s'affiche. |
 
@@ -50,8 +50,9 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 
 | Exigence | Statut | Preuve |
 |---|---|---|
-| I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-08, I-10, I-11, I-12, I-13, I-14, I-15, I-17, I-20 | Démontré | |
+| I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-08, I-10, I-11, I-12, I-13, I-15, I-17, I-20 | Démontré | |
 | I-19 | Partiel | Comme DE-05 (D-26) |
+| I-14 | Démontré | NOUVEAU PARCOURS est la RESET TOTAL des contrats (D-27) : « I-14, TC-08 » |
 | I-05b, I-09, I-18 | Non livré | Saisie du total, corrections du total et historique des corrections : registre, section D |
 | I-16 | Partiel | La distance enregistrée ne change jamais. L'affichage, lui, est recalculé en entier (D-25). |
 | I-21 | Structure | Seul `SignalMonitor` date les réceptions ; aucune commande n'y a accès |
@@ -63,8 +64,10 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 | TC-01, TC-02, TC-20 | Structure | L'interface reçoit une copie en lecture seule ; l'état n'est modifiable que par `TripRuntime.perform` |
 | TC-03 | Adapté | Toute commande est définie dans tous les états. Son effet se lit dans l'état, l'échec d'écriture dans `hasPersistenceFailure`. |
 | TC-05 | Adapté | Aucune commande n'est refusée par le cœur. START l'est par l'application faute d'autorisation : « Refus : session non démarrée » |
-| TC-04, TC-06, TC-08, TC-09, TC-10, TC-12, TC-14, TC-15, TC-16, TC-17, TC-22, TC-23 | Démontré | |
-| TC-07, TC-18 | Simulateur | `test1_SessionComplete`. TC-18 : START conserve les compteurs (D-20). |
+| TC-04, TC-06, TC-09, TC-10, TC-12, TC-14, TC-15, TC-16, TC-17, TC-22, TC-23 | Démontré | |
+| TC-08 | Démontré | Voir I-14 (D-27) |
+| TC-07 | Simulateur | Les deux remises à zéro du total demandent confirmation : `test1_SessionComplete` et préparation de chaque essai |
+| TC-18 | Simulateur | Arrêt, remises à zéro du total : `test1_SessionComplete`. START conserve les compteurs (D-20). |
 | TC-11, TC-19, TC-24 | Non livré | Registre, section D |
 | TC-13 | Démontré | « DE-08, DE-09, I-10 : hors session active, aucune distance » |
 | TC-21 | Adapté | Voir DE-23 |
@@ -75,15 +78,16 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 |---|---|---|
 | TD-01, TD-02 | Structure | Voir TC-01 |
 | TD-03, TD-04 | Simulateur | `test4_Disposition` |
-| TD-05, TD-08, TD-10, TD-12, TD-13, TD-14, TD-15, TD-16, TD-21, TD-22 | Démontré | |
+| TD-05, TD-08, TD-10, TD-12, TD-13, TD-14, TD-15, TD-16, TD-22 | Démontré | |
+| TD-21 | Structure | Un minuteur de `AppModel` lit l'état trois fois par seconde. L'écran suit la mesure sans événement GPS : « TD-21 : l'écran suit la mesure » |
 | TD-06, TD-07 | Simulateur | `test1_SessionComplete` |
-| TD-09 | Simulateur | `test1_SessionComplete`, `test2_ArrierePlanEtFermeture` : captures avec alerte |
+| TD-09 | Simulateur | `test4_Disposition` : aucun élément n'en recouvre un autre, alerte affichée. `test0_PositionRefusee` : alerte de localisation. |
 | TD-11 | Terrain | Réglage posé par `TripView` en session active et en pause ; la mise en veille ne s'observe pas sur simulateur |
 | TD-17 | Structure | Alertes en bandeau ; dialogues réservés aux confirmations et aux autorisations |
 | TD-18 | Simulateur | `test4_Disposition` : tout tient sans défilement, sur petit et grand iPhone |
 | TD-19 | Terrain | Contrastes choisis à cet effet ; lecture en plein soleil à constater |
 | TD-20 | Structure | Aucune animation sur les valeurs |
-| TD-23 | Simulateur | `test4_Disposition` : captures |
+| TD-23 | Structure | Libellé PARTIEL de `TripView`, visible sur les captures |
 | TD-24, TD-25 | Partiel | Taille, place et indice visible : `test4_Disposition`. Usage avec des gants : terrain. |
 
 ## Observabilité JSONL
@@ -115,14 +119,15 @@ Ces exigences n'ont pas d'identifiant dans le contrat d'origine.
 | A-1 | Démontré | « Refus : session non démarrée », « Position approximative : la position exacte est demandée » |
 | A-2 | Démontré | « l'acquisition suit la session » |
 | A-3 | Démontré | « une position refusée ne devient jamais la référence temporelle » |
-| A-4 | Démontré | « Une position en cache livrée au démarrage » |
-| A-5 | Démontré | « Un changement d'horloge en route ne fige pas le compteur » |
+| A-4 | Démontré | « A-4, TC-15 » |
+| A-5 | Démontré | « A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS », « A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant » |
 | A-6 | Démontré | « T7a, DE-11, DE-12, DE-13 », « M4, I-12 » |
 | A-7 | Démontré | « Une distance figée faute de GPS est annoncée comme non mesurée » |
 | A-8 | Démontré | « absente si inconnue ou périmée » |
+| A-9 | Démontré | « A-9 : la distance ne dépend pas du nombre de positions livrées par seconde » |
 | V-1, V-2 | Démontré | « une session active interrompue revient en pause » |
 | V-3 | Terrain | Voir TD-11 |
-| V-4 | Démontré | « toute commande est écrite aussitôt », « une coupure ne perd jamais plus de 5 s » |
+| V-4 | Démontré | « toute commande est écrite aussitôt », « une coupure ne perd jamais plus de 5 s ». L'appel à `saveNow` quand l'application quitte l'écran est relu, sans test dédié. |
 | V-5 | Structure | Écriture atomique de Foundation |
 | V-6 | Démontré | « Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé » |
 | V-7 | Démontré | « un échec d'écriture est signalé et ne modifie pas la mesure » |

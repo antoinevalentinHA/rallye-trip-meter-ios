@@ -34,6 +34,7 @@ Quand le code Android s'écarte d'un contrat, iOS suit le contrat et l'écart es
 ## Suivre une nouvelle version Android
 
 1. Changer `COMMIT` dans `conformance/android-reference/REFERENCE` et les liens de ce document.
-2. Relancer `python3 conformance/tools/generate_scenarios.py` si le corpus a changé, puis `conformance/verifier_reference.sh`. Les différences affichées sont les changements de comportement d'Android.
-3. Les étudier une par une avant de régénérer `conformance/golden/`, puis adapter le cœur Swift jusqu'à ce que le banc soit conforme.
-4. Mettre à jour `docs/references/exigences.tsv` avec `python3 tools/tracabilite.py --extraire <dépôt Android>`, la matrice et le registre.
+2. Lancer `conformance/verifier_reference.sh`. Il compile le nouveau code, puis compare le corpus et les traces aux fichiers versionnés. Les différences affichées sont les changements de comportement d'Android.
+3. Les étudier une par une. Si le corpus a changé, copier les nouveaux journaux dans `conformance/corpus/`.
+4. Accepter la nouvelle référence : `conformance/verifier_reference.sh --regenerer`. Adapter ensuite le cœur Swift jusqu'à ce que le banc soit conforme.
+5. Mettre à jour `docs/references/exigences.tsv` avec `python3 tools/tracabilite.py --extraire <dépôt Android>`, la matrice et le registre.

@@ -8,5 +8,6 @@ Première version iOS, portée du commit Android `5eadd08a95d8`.
 - Filtre anti-dérive identique à celui d'Android, vérifié sur des entrées communes.
 - Règles des contrats qu'Android n'applique pas encore : fraîcheur et précision des positions, trous de réception, pause sans rattrapage. Voir le [registre des divergences](docs/conformite/divergences.md).
 - Mesure écran verrouillé, sauvegarde automatique, reprise en pause après une interruption.
-- Journal JSONL, export GPX, relecture des traces après la session.
+- Journal JSONL, export GPX, relecture des traces après la session. Les positions refusées y figurent avec leur motif.
+- Heure de l'iPhone réglée à la main reconnue, cadence du GPS sans effet sur la distance.
 - Interface portrait et paysage pour iPhone.

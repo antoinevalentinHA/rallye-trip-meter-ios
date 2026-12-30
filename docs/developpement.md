@@ -11,17 +11,26 @@ python3 tools/tracabilite.py
 tools/mutation.py --jobs 4 --report reports/mutation.md
 ```
 
-La dernière commande modifie des copies du code, jamais le dépôt.
+La dernière commande modifie des copies du code, jamais le dépôt. Elle dure plusieurs minutes ; `--only texte` limite la campagne aux règles qui contiennent ce texte.
 
 ## Les références Android
 
-Il faut `kotlinc` 2.2 et un JDK 21. Le script télécharge le commit épinglé, compile son code, recalcule les traces et les compare aux fichiers versionnés.
+Il faut `kotlinc` 2.2 ou plus et un JDK 21. Le script télécharge le commit épinglé, compile son code, recalcule tout et compare aux fichiers versionnés.
 
 ```sh
-conformance/verifier_reference.sh
+conformance/verifier_reference.sh               # échoue à la première différence
+conformance/verifier_reference.sh --regenerer   # après un changement de scénario ou de règle d'acquisition
 ```
 
-Après un changement de scénario : `python3 conformance/tools/generate_scenarios.py`, puis régénérer `golden/` avec les commandes de ce script. Une référence ne se modifie jamais à la main.
+| Dossier de `conformance/` | Contenu | Produit par |
+|---|---|---|
+| `corpus/` | journaux réels copiés du dépôt Android | copie |
+| `scenarios/` | entrées communes aux deux moteurs | `tools/generate_scenarios.py` |
+| `golden/` | ce que fait le code Android | `android-reference/Harness.kt` |
+| `application/` | sort attendu de chaque position dans l'application iOS | `tools/oracle_application.py` |
+| `golden-application/` | ce que calcule le code Android à partir des seules positions mesurables | `android-reference/Harness.kt` |
+
+Une référence ne se modifie jamais à la main. `oracle_application.py` est écrit d'après le [contrat d'acquisition](contrats/acquisition_ios.md), sans regarder le code Swift : une règle se change d'abord dans le contrat, puis dans les deux programmes.
 
 ## L'application, sous macOS
 
