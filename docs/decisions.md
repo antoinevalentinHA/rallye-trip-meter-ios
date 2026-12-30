@@ -1,0 +1,43 @@
+# Décisions d'architecture
+
+Une décision par section, avec la raison et ce qui la ferait changer.
+
+## 1. Un cœur Swift sans dépendance à iOS
+
+`TripMeterCore` ne connaît ni Core Location ni SwiftUI. Il se teste sous Linux en quelques secondes, et la même source tourne dans l'application. L'horloge, le stockage et le journal lui sont fournis.
+
+## 2. Portage littéral du filtre, règles des contrats autour
+
+`GpsAccumulationFilter.swift` suit le Kotlin opération par opération, y compris l'ordre des calculs flottants. Les règles que le code Android n'applique pas (fraîcheur, précision, trous, reprise) sont placées avant lui, dans `SampleAdmission` et `TripRuntime`. Le moteur reste ainsi comparable au bit près, et chaque écart de l'application a une cause nommée.
+
+## 3. La référence est le code Android exécuté
+
+Les traces attendues viennent du Kotlin d'origine, compilé sans modification au commit épinglé. Une transcription aurait pu contenir la même erreur que le portage. La CI recalcule ces traces à chaque fois.
+
+## 4. `CLLocationManager` plutôt que `CLLocationUpdate`
+
+L'interface à délégué donne la précision, le mode d'arrière-plan et la suspension automatique, réglage par réglage. À revoir si Apple la déprécie.
+
+## 5. Autorisation « Lorsque l'app est active » seulement
+
+Une session démarrée à l'écran continue écran verrouillé avec cette autorisation. « Toujours » n'apporterait que la relance en tâche de fond, dont l'application n'a pas l'usage : une session interrompue revient en pause.
+
+## 6. Fichiers JSON écrits d'un seul coup
+
+Deux nombres, un état et un coefficient ne justifient ni base de données ni Core Data. `UserDefaults` ne signale pas ses échecs d'écriture, or le contrat exige de les afficher (TC-22).
+
+## 7. Lecture de l'état à 3 Hz
+
+L'écran interroge le cœur trois fois par seconde (TD-21) au lieu de réagir à chaque position. Ce minuteur constate aussi la perte du GPS, qu'aucun événement n'annonce.
+
+## 8. iOS 17, iPhone, aucune dépendance externe
+
+iOS 17 apporte `@Observable` et couvre les iPhone depuis 2018. L'interface est pensée pour un téléphone fixé au tableau de bord.
+
+## 9. Projet Xcode versionné
+
+Pas de générateur à installer. Les dossiers sont synchronisés avec le système de fichiers : ajouter un fichier Swift ne modifie pas le projet.
+
+## 10. Tests mutés
+
+Chaque règle critique est violée à dessein par `tools/mutation.py`. Un test qui continue de passer est un test inutile. La campagne distingue les violations vues par les tests de contrat de celles que seul le banc de conformité détecte.

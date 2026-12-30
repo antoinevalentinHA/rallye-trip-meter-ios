@@ -83,7 +83,7 @@ struct TickLogTests {
         #expect(document.malformedLines.map(\.lineNumber) == [4, 5, 7])
     }
 
-    @Test("I11, observabilité : chaque position ou silence en session active donne exactement un tick motivé")
+    @Test("I-VERDICT, observabilité : chaque position ou silence en session active donne exactement un tick motivé")
     func oneTickPerEvent() {
         let bench = Bench()
         bench.runtime.perform(.sessionAction)

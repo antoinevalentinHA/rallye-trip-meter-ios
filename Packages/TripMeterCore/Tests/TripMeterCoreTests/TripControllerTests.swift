@@ -116,7 +116,7 @@ struct CalibrationTests {
         #expect(!coefficient.isActive)
     }
 
-    @Test("DE-14, I-16, I-SEP : le coefficient multiplie l'affichage des deux distances, pas la vitesse")
+    @Test("DE-14, I-SEP : le coefficient multiplie l'affichage des deux distances, pas la vitesse")
     func displayOnly() {
         let readout = TripReadout(
             sessionState: .running, totalDistanceMeters: 10_000, partialDistanceMeters: 1_000,

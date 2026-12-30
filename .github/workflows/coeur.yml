@@ -28,6 +28,10 @@ jobs:
           echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
       - name: Références recalculées depuis le dépôt Android
         run: conformance/verifier_reference.sh
+      - name: Traçabilité des exigences
+        run: |
+          tools/tracabilite.py --comparer conformance/.work/android
+          tools/tracabilite.py
       - name: Tests du cœur
         run: swift test --package-path Packages/TripMeterCore
       - name: Banc de conformité et export
