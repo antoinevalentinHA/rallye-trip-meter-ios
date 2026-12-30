@@ -21,7 +21,8 @@ protocol LocationSource: AnyObject {
     var onFix: ((RawLocationFix) -> Void)? { get set }
     var onAccessChange: (() -> Void)? { get set }
     func requestAccess()
-    func requestPreciseAccess()
+    /// `completion` est appelée une fois la réponse donnée, quelle qu'elle soit.
+    func requestPreciseAccess(completion: @escaping @MainActor () -> Void)
     /// - Parameter isPaused: la position ne sert alors qu'au statut GPS.
     func start(isPaused: Bool)
     func stop()
@@ -59,9 +60,9 @@ final class CoreLocationSource: NSObject, LocationSource {
 
     func requestAccess() { manager.requestWhenInUseAuthorization() }
 
-    func requestPreciseAccess() {
-        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.preciseLocationPurpose) { [weak self] _ in
-            Task { @MainActor in self?.onAccessChange?() }
+    func requestPreciseAccess(completion: @escaping @MainActor () -> Void) {
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.preciseLocationPurpose) { _ in
+            Task { @MainActor in completion() }
         }
     }
 

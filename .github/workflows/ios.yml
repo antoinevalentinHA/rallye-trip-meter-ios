@@ -1,7 +1,6 @@
 name: Application iOS
 
-# Les minutes macOS sont décomptées dix fois sur un dépôt privé : ne tourne que si
-# l'application, le cœur ou cette chaîne changent.
+# Ne tourne que si l'application, le cœur ou cette chaîne changent.
 on:
   pull_request:
     paths: &chemins

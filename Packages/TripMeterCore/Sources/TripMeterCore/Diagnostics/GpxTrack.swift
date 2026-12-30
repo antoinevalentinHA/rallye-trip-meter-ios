@@ -7,6 +7,12 @@ public struct GpxTrackPoint: Equatable, Sendable {
     public var latitude: Double
     public var longitude: Double
     public var timeMillis: Int64?
+
+    public init(latitude: Double, longitude: Double, timeMillis: Int64?) {
+        self.latitude = latitude
+        self.longitude = longitude
+        self.timeMillis = timeMillis
+    }
 }
 
 /// Trace relue depuis un fichier GPX, pour consultation après session.

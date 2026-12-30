@@ -110,7 +110,7 @@ final class AppModel {
             source.requestAccess()
         case .reduced:
             isStartPending = true
-            source.requestPreciseAccess()
+            requestPreciseAccess()
         case .denied:
             prompt = .locationDenied
         }
@@ -125,13 +125,22 @@ final class AppModel {
         case .granted:
             perform(.sessionAction)
         case .reduced where previous == .undetermined:
-            source.requestPreciseAccess()
+            requestPreciseAccess()
         case .reduced:
-            isStartPending = false
-            prompt = .preciseLocationRequired
+            break // la réponse à la demande de position exacte n'est pas encore arrivée
         case .denied, .undetermined:
             isStartPending = false
             prompt = .locationDenied
+        }
+    }
+
+    private func requestPreciseAccess() {
+        source.requestPreciseAccess { [weak self] in
+            guard let self else { return }
+            accessDidChange()
+            guard isStartPending else { return }
+            isStartPending = false
+            prompt = .preciseLocationRequired
         }
     }
 
@@ -202,7 +211,7 @@ enum BuildInfo {
         return commit.isEmpty ? version : "\(version)+\(commit)"
     }
 
-    static var device: String {
+    @MainActor static var device: String {
         var system = utsname()
         uname(&system)
         let model = withUnsafeBytes(of: &system.machine) { bytes in

@@ -14,19 +14,30 @@ final class FakeLocationSource: LocationSource {
     var onAccessChange: (() -> Void)?
     private(set) var accessRequests = 0
     private(set) var preciseRequests = 0
+    private var preciseCompletion: (@MainActor () -> Void)?
     /// `nil` : acquisition arrêtée ; sinon, acquisition de pause ou de mesure.
     private(set) var isPaused: Bool?
 
     init(access: LocationAccess = .granted) { self.access = access }
 
     func requestAccess() { accessRequests += 1 }
-    func requestPreciseAccess() { preciseRequests += 1 }
+    func requestPreciseAccess(completion: @escaping @MainActor () -> Void) {
+        preciseRequests += 1
+        preciseCompletion = completion
+    }
     func start(isPaused: Bool) { self.isPaused = isPaused }
     func stop() { isPaused = nil }
 
     func answer(_ access: LocationAccess) {
         self.access = access
         onAccessChange?()
+    }
+
+    /// Réponse à la demande de position exacte. iOS ne signale un changement que si elle est accordée.
+    func answerPreciseRequest(granted: Bool) {
+        if granted { answer(.granted) }
+        preciseCompletion?()
+        preciseCompletion = nil
     }
 }
 
@@ -112,13 +123,15 @@ struct AppModelTests {
         source.answer(.reduced)
         #expect(source.preciseRequests == 1)
         #expect(model.isStopped && model.prompt == nil)
-        source.answer(.reduced)
+        source.answer(.reduced) // notification répétée, avant la réponse
+        #expect(source.preciseRequests == 1 && model.prompt == nil)
+        source.answerPreciseRequest(granted: false)
         #expect(model.isStopped && model.prompt == .preciseLocationRequired)
         #expect(Notice(model) == .preciseLocationRequired)
 
         model.perform(.sessionAction)
         #expect(source.preciseRequests == 2)
-        source.answer(.granted)
+        source.answerPreciseRequest(granted: true)
         #expect(model.readout.sessionState == .running)
     }
 
