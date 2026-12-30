@@ -42,7 +42,7 @@ jobs:
         run: java -jar conformance/.work/harness.jar accept reports/export-ios
       - name: Résumé
         if: ${{ !cancelled() }}
-        run: head -20 reports/conformite-linux.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: head -20 reports/conformite-linux.md | tee -a "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

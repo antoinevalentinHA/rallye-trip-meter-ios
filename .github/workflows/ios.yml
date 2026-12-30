@@ -53,7 +53,7 @@ jobs:
         run: |
           swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance \
             --report reports/conformite-macos.md
-          head -20 reports/conformite-macos.md >> "$GITHUB_STEP_SUMMARY"
+          head -20 reports/conformite-macos.md | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -70,3 +70,39 @@ jobs:
           path: reports/*.xcresult
           retention-days: 7
           if-no-files-found: ignore
+
+  # Les artefacts expirent et demandent un compte GitHub : les dernières captures sont
+  # aussi consultables sur la branche « captures », sans historique.
+  captures:
+    name: Publier les captures
+    needs: simulateur
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualification-ios
+          path: qualification
+      - name: Pousser la branche captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          shopt -s nullglob
+          images=(qualification/captures/*.png)
+          [[ ${#images[@]} -gt 0 ]] || { echo "Aucune capture à publier"; exit 0; }
+          mkdir publication && cp "${images[@]}" publication/ && cd publication
+          {
+            echo "# Captures du simulateur iOS"
+            echo
+            echo "Produites par les tests d'interface sur le commit \`$SOURCE\`, exécution [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            for image in *.png; do printf '\n## %s\n\n![%s](%s)\n' "${image%.png}" "${image%.png}" "$image"; done
+          } > README.md
+          git init -q -b captures
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Captures de $SOURCE"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" captures

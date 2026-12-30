@@ -24,6 +24,6 @@ Entrées : `conformance/scenarios/t*.tsv` et `m4_*.tsv`. Tests : `SpecificationB
 
 ## Les écarts non satisfaits
 
-**T4 et T10 à 2 Hz.** En mouvement, le filtre rejette tout segment plus court que 1,4 m. À 1 m/s et 1 Hz, ou 1,5 m/s et 2 Hz, presque tous le sont, et l'ancre avance malgré tout : la distance est perdue. C'est le comportement voulu par le contrat du filtre (I-AVANCE-MOUV). Le corriger changerait le moteur commun ; ce serait une évolution des deux applications, pas un portage. En voiture, la perte cesse au-dessus d'environ 5 km/h à 1 Hz.
+**T4 et T10 à 2 Hz.** En mouvement, le filtre rejette tout segment plus court que 1,4 m. C'est le cas à 1 m/s et 1 Hz comme à 1,5 m/s et 2 Hz. L'ancre avance malgré tout, et la distance est perdue, sauf celle que rattrape chaque nouveau départ. C'est le comportement voulu par le contrat du filtre (I-AVANCE-MOUV). Le corriger changerait le moteur commun ; ce serait une évolution des deux applications, pas un portage. À 1 Hz, la perte cesse au-dessus d'environ 5 km/h ; à 2 Hz, d'environ 10 km/h.
 
 **T9 en mouvement.** La spécification et le contrat du filtre se contredisent. Le contrat l'emporte.
