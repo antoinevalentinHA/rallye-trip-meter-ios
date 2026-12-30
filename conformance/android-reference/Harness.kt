@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Antoine VALENTIN
+//
+// Harnais de référence : exécute les classes Android d'origine, non modifiées, et
+// écrit ce qu'elles décident. Il n'est jamais versé dans le dépôt Android.
+// L'accès au champ privé `filterState` se fait par réflexion, précisément pour ne
+// rien changer aux sources observées.
+
+import fr.arsenal.rallyetripmeter.domain.calibration.CalibrationCoefficient
+import fr.arsenal.rallyetripmeter.domain.diag.GpxTrackReader
+import fr.arsenal.rallyetripmeter.domain.diag.GpxWriter
+import fr.arsenal.rallyetripmeter.domain.diag.TickLogEntry
+import fr.arsenal.rallyetripmeter.domain.diag.TickLogJsonl
+import fr.arsenal.rallyetripmeter.domain.diag.TickLogMeta
+import fr.arsenal.rallyetripmeter.domain.diag.TickLogSink
+import fr.arsenal.rallyetripmeter.domain.geo.GeoPoint
+import fr.arsenal.rallyetripmeter.domain.geo.LocationSample
+import fr.arsenal.rallyetripmeter.domain.location.LocationEngine
+import fr.arsenal.rallyetripmeter.domain.model.GpsStatus
+import fr.arsenal.rallyetripmeter.domain.progress.FilterState
+import fr.arsenal.rallyetripmeter.runtime.TripRuntime
+import fr.arsenal.rallyetripmeter.runtime.TripRuntimeEvent
+import fr.arsenal.rallyetripmeter.ui.mapper.toTripDisplayState
+import fr.arsenal.rallyetripmeter.domain.model.TripState
+import java.io.File
+import java.util.Locale
+
+private class ScriptedLocationEngine : LocationEngine {
+    var sample: LocationSample? = null
+    var status: GpsStatus = GpsStatus.Unavailable
+    override fun getGpsStatus(): GpsStatus = status
+    override fun getLastLocationSample(): LocationSample? = sample
+}
+
+private class CapturingSink : TickLogSink {
+    var last: TickLogEntry? = null
+    override fun logMeta(meta: TickLogMeta) = Unit
+    override fun log(entry: TickLogEntry) { last = entry }
+    override fun flush() = Unit
+}
+
+/** FNV-1a 64 bits, implémenté à l'identique côté Swift. */
+private class Fnv {
+    var value: Long = -3750763034362895579L
+        private set
+    fun add(text: String) { for (b in text.toByteArray(Charsets.UTF_8)) add(b.toInt()) }
+    fun add(bits: Long) { for (shift in 0..56 step 8) add((bits ushr shift).toInt()) }
+    private fun add(byte: Int) { value = (value xor (byte and 0xff).toLong()) * 1099511628211L }
+}
+
+/** Empreinte bit à bit d'un échantillon : prouve l'identité exacte de l'ancre. */
+private fun fingerprint(sample: LocationSample?): String {
+    if (sample == null) return "-"
+    val hash = Fnv()
+    hash.add(sample.point.latitude.toRawBits())
+    hash.add(sample.point.longitude.toRawBits())
+    hash.add(sample.point.timestampMillis ?: -1L)
+    hash.add((sample.accuracyMeters ?: -1.0).toRawBits())
+    hash.add((sample.speedMetersPerSecond ?: -1.0).toRawBits())
+    return String.format(Locale.US, "%016x", hash.value)
+}
+
+private fun optional(text: String): Double? = if (text == "-") null else text.toDouble()
+
+private val COMMANDS = mapOf(
+    "MINUS_100" to TripRuntimeEvent.AdjustPartialMinus100,
+    "MINUS_10" to TripRuntimeEvent.AdjustPartialMinus10,
+    "PLUS_10" to TripRuntimeEvent.AdjustPartialPlus10,
+    "PLUS_100" to TripRuntimeEvent.AdjustPartialPlus100,
+    "RESET_PARTIAL" to TripRuntimeEvent.ResetPartial,
+    "SESSION" to TripRuntimeEvent.SessionAction,
+    "STOP" to TripRuntimeEvent.Stop,
+    "RESET_TOTAL" to TripRuntimeEvent.ResetTotal,
+    "NEW_RUN" to TripRuntimeEvent.NewRun,
+)
+
+private const val HEADER = "#event\tsession\ttotal\tpartial\tdelta\tverdict\tnew\tprev\tmachine" +
+    "\tmoving\tstill\tanchor\tcenter\tdPartial\tdTotal\tdSpeed\tdAccuracy\tdGps\tdSession\tdAction\tdCal\ttrail"
+
+private fun trace(scenario: File, output: File) {
+    val engine = ScriptedLocationEngine()
+    val sink = CapturingSink()
+    val runtime = TripRuntime(locationEngine = engine, tickLogSink = sink, nowMillis = { 0L })
+    val filterField = TripRuntime::class.java.getDeclaredField("filterState").apply { isAccessible = true }
+    var calibration = CalibrationCoefficient.default()
+    var stride = 1
+    val trail = Fnv()
+    val lines = scenario.readLines()
+    val events = lines.filter { it.isNotEmpty() && !it.startsWith("#") }
+    lines.firstOrNull { it.startsWith("#stride\t") }?.let { stride = it.substringAfter('\t').toInt() }
+
+    output.bufferedWriter().use { out ->
+        out.write(HEADER); out.write("\n")
+        events.forEachIndexed { index, line ->
+            val f = line.split('\t')
+            sink.last = null
+            when (f[0]) {
+                "S" -> {
+                    engine.sample = LocationSample(
+                        point = GeoPoint(
+                            latitude = f[3].toDouble(),
+                            longitude = f[4].toDouble(),
+                            timestampMillis = if (f[2] == "-") null else f[2].toLong()
+                        ),
+                        accuracyMeters = optional(f[5]),
+                        speedMetersPerSecond = optional(f[6])
+                    )
+                    engine.status = GpsStatus.valueOf(f[7])
+                    runtime.onEvent(TripRuntimeEvent.ApplyLocationSample)
+                }
+                "N" -> {
+                    engine.sample = null
+                    engine.status = GpsStatus.valueOf(f[2])
+                    runtime.onEvent(TripRuntimeEvent.ApplyLocationSample)
+                }
+                "C" -> runtime.onEvent(COMMANDS.getValue(f[1]))
+                "K" -> calibration = calibration.adjustedBy(f[1].toInt())
+                else -> error("Opération inconnue : $line")
+            }
+            val state = runtime.state
+            val filter = filterField.get(runtime) as FilterState
+            val tick = sink.last
+            val display = state.toTripDisplayState(calibration)
+            val decision = listOf(
+                state.sessionState.name,
+                tick?.verdict?.name ?: "-",
+                filter.machineState.name,
+                filter.movingStreak.toString(),
+                filter.stationaryStreak.toString(),
+                fingerprint(filter.anchor),
+                fingerprint(filter.stationaryCenter),
+            ).joinToString("|")
+            trail.add(decision)
+            if (index % stride == 0 || index == events.lastIndex) {
+                out.write(listOf(
+                    index, state.sessionState.name,
+                    state.totalDistanceMeters, state.partialDistanceMeters,
+                    tick?.deltaTotalMeters ?: "-", tick?.verdict?.name ?: "-",
+                    tick?.sampleIsNew ?: "-", tick?.previousTimestampMillis ?: "-",
+                    filter.machineState.name, filter.movingStreak, filter.stationaryStreak,
+                    fingerprint(filter.anchor), fingerprint(filter.stationaryCenter),
+                    display.partialDistanceText, display.totalDistanceText, display.speedText,
+                    display.gpsAccuracyText ?: "-", display.gpsStatusText, display.sessionStatusText,
+                    display.sessionActionText,
+                    if (display.isCalibrationActive) "CAL " + display.calibrationText else "-",
+                    String.format(Locale.US, "%016x", trail.value)
+                ).joinToString("\t"))
+                out.write("\n")
+            }
+        }
+    }
+}
+
+/** Écriture des nombres : JSONL (`toString`), GPX (`%.7f`), affichage. */
+private fun numbers(input: File, output: File) {
+    output.bufferedWriter().use { out ->
+        out.write("#bits\ttoString\tfixed7\tkilometers\tspeed\taccuracy\n")
+        input.forEachLine { line ->
+            if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+            val value = Double.fromBits(line.toULong(16).toLong())
+            val display = TripState(
+                totalDistanceMeters = value, accuracyMeters = value, speedMetersPerSecond = value
+            ).toTripDisplayState()
+            out.write(listOf(
+                line, value.toString(), String.format(Locale.US, "%.7f", value),
+                display.totalDistanceText, display.speedText, display.gpsAccuracyText
+            ).joinToString("\t"))
+            out.write("\n")
+        }
+    }
+}
+
+private fun digest(text: String): String =
+    String.format(Locale.US, "%016x", Fnv().apply { add(text) }.value)
+
+/** Décode chaque journal avec le codec Android, le réencode, en dérive le GPX. */
+private fun codec(directory: File, output: File) {
+    output.bufferedWriter().use { out ->
+        out.write("#file\tticks\tjsonl_fnv1a\tgpx_fnv1a\tgpx_points\tgpx_duration_ms\n")
+        for (file in directory.listFiles { f -> f.name.endsWith(".jsonl") }!!.sortedBy { it.name }) {
+            val lines = file.readLines().filter { it.isNotBlank() }
+            val meta = TickLogJsonl.encodeMeta(TickLogJsonl.parseMeta(lines.first()))
+            val entries = lines.drop(1).map { TickLogJsonl.parseEntry(it) }
+            val encoded = (listOf(meta) + entries.map { TickLogJsonl.encodeEntry(it) })
+                .joinToString("") { it + "\n" }
+            val gpx = GpxWriter.toGpx(entries, trackName = file.nameWithoutExtension)!!
+            val track = GpxTrackReader.parse(gpx)
+            out.write(listOf(
+                file.name, entries.size, digest(encoded), digest(gpx), track.pointCount, track.durationMillis
+            ).joinToString("\t"))
+            out.write("\n")
+        }
+    }
+}
+
+/** Relit avec les lecteurs Android des fichiers produits par l'application iOS. */
+private fun accept(directory: File) {
+    val files = directory.listFiles()!!.sortedBy { it.name }
+    require(files.isNotEmpty()) { "Aucun fichier iOS à relire dans $directory" }
+    for (file in files) {
+        when (file.extension) {
+            "jsonl" -> {
+                val lines = file.readLines().filter { it.isNotBlank() }
+                TickLogJsonl.parseMeta(lines.first())
+                lines.drop(1).forEach { TickLogJsonl.parseEntry(it) }
+                println("${file.name}: ${lines.size - 1} ticks relus par le codec Android, 0 rejet")
+            }
+            "gpx" -> {
+                val track = GpxTrackReader.parse(file.readText())
+                require(track.pointCount > 0) { "${file.name}: aucun point relu" }
+                println("${file.name}: ${track.pointCount} points relus par le lecteur Android")
+            }
+        }
+    }
+}
+
+fun main(args: Array<String>) {
+    when (args[0]) {
+        "trace" -> {
+            val output = File(args[2]).apply { mkdirs() }
+            for (file in File(args[1]).listFiles { f -> f.extension == "tsv" }!!.sortedBy { it.name }) {
+                trace(file, File(output, file.name))
+            }
+        }
+        "numbers" -> numbers(File(args[1]), File(args[2]))
+        "codec" -> codec(File(args[1]), File(args[2]))
+        "accept" -> accept(File(args[1]))
+        else -> error("Mode inconnu : ${args[0]}")
+    }
+}
