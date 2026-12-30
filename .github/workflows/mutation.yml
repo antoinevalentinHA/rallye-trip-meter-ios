@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - Packages/TripMeterCore/**
+      - conformance/**
       - tools/mutation.py
       - .github/workflows/mutation.yml
   workflow_dispatch:

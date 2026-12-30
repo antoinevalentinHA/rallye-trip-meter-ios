@@ -13,10 +13,11 @@ enum Palette {
     static let label = dynamic(light: 0x49454F, dark: 0xCAC4D0)
     static let accent = dynamic(light: 0x6650A4, dark: 0xD0BCFF)
     static let onAccent = dynamic(light: 0xFFFFFF, dark: 0x381E72)
-    static let correction = dynamic(light: 0xD5C9EA, dark: 0x4A4458)
+    static let correction = dynamic(light: 0xCBBBE8, dark: 0x5A5270)
     static let onCorrection = dynamic(light: 0x1D192B, dark: 0xFFFFFF)
     static let good = dynamic(light: 0x1B6B2F, dark: 0x7FDB92)
     static let caution = dynamic(light: 0x8A5000, dark: 0xFFB95C)
+    static let onCaution = dynamic(light: 0xFFFFFF, dark: 0x452B00)
     static let failure = dynamic(light: 0xB3261E, dark: 0xFFB4AB)
     static let onFailure = dynamic(light: 0xFFFFFF, dark: 0x601410)
 

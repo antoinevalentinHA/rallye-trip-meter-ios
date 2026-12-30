@@ -15,14 +15,11 @@ struct TraceListView: View {
         NavigationStack {
             Group {
                 if let traces, !traces.isEmpty {
-                    List(traces) { trace in
-                        NavigationLink(value: trace) {
-                            VStack(alignment: .leading) {
-                                Text(trace.displayName).font(.headline)
-                                Text(TraceFormat.date(trace.modifiedAt))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
+                    List {
+                        Section {
+                            ForEach(traces, content: row)
+                        } footer: {
+                            Text("Fichiers › Sur mon iPhone › Rallye Trip Meter permet de copier ou de supprimer les traces.")
                         }
                     }
                 } else if traces == nil || model.pendingPublications > 0 {
@@ -32,6 +29,15 @@ struct TraceListView: View {
                         "Aucune trace", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                         description: Text("Aucune trace enregistrée pour le moment. Terminez une session pour générer une trace.")
                     )
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if model.unpublishedLogs > 0 {
+                    Label("\(model.unpublishedLogs) session(s) en attente : enregistrement impossible, nouvel essai au prochain lancement.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Palette.failure)
+                        .padding()
                 }
             }
             .navigationTitle("Traces")
@@ -47,6 +53,17 @@ struct TraceListView: View {
         .task(id: model.pendingPublications) {
             let archive = model.archive
             traces = await Task.detached { archive.traces() }.value
+        }
+    }
+
+    private func row(_ trace: SessionTraceArchive.TraceFile) -> some View {
+        NavigationLink(value: trace) {
+            VStack(alignment: .leading) {
+                Text(trace.displayName).font(.headline)
+                Text(TraceFormat.date(trace.startedAt))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -103,6 +120,7 @@ struct TraceDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1) // au-delà, plus de place pour le tracé
     }
 
     private func row(_ label: String, _ value: String) -> some View {

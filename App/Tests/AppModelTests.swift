@@ -17,6 +17,7 @@ final class FakeLocationSource: LocationSource {
     private var preciseCompletion: (@MainActor () -> Void)?
     /// `nil` : acquisition arrêtée ; sinon, acquisition de pause ou de mesure.
     private(set) var isPaused: Bool?
+    private(set) var starts = 0
 
     init(access: LocationAccess = .granted) { self.access = access }
 
@@ -25,7 +26,10 @@ final class FakeLocationSource: LocationSource {
         preciseRequests += 1
         preciseCompletion = completion
     }
-    func start(isPaused: Bool) { self.isPaused = isPaused }
+    func start(isPaused: Bool) {
+        self.isPaused = isPaused
+        starts += 1
+    }
     func stop() { isPaused = nil }
 
     func answer(_ access: LocationAccess) {
@@ -41,34 +45,54 @@ final class FakeLocationSource: LocationSource {
     }
 }
 
+/// Horloge avancée par l'essai : 20 s de route sans attendre 20 s.
+final class FakeClock: RuntimeClock {
+    var wallMillis = Int64(Date.now.timeIntervalSince1970 * 1000)
+    var monotonicMillis: Int64 = 1_000_000
+
+    func advance(byMillis step: Int64) {
+        wallMillis += step
+        monotonicMillis += step
+    }
+}
+
 @MainActor
 struct AppModelTests {
     let source: FakeLocationSource
     let storage: AppModel.Storage
+    let clock = FakeClock()
     let model: AppModel
 
     init() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "app-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         storage = .init(privateDirectory: root.appending(path: "private"), publishedDirectory: root.appending(path: "gpslogs"))
         source = FakeLocationSource()
-        model = AppModel(source: source, storage: storage)
+        model = AppModel(source: source, storage: storage, clock: clock)
     }
 
     func relaunch(access: LocationAccess = .granted) -> (AppModel, FakeLocationSource) {
         let source = FakeLocationSource(access: access)
-        return (AppModel(source: source, storage: storage), source)
+        return (AppModel(source: source, storage: storage, clock: clock), source)
     }
 
-    /// Livre des positions réellement espacées dans le temps, à 25 m/s.
-    func drive(_ model: AppModel, _ source: FakeLocationSource, fixes: Int) async throws {
+    /// Une position par seconde, à 25 m/s.
+    func drive(_ source: FakeLocationSource, fixes: Int) {
         for index in 0..<fixes {
+            clock.advance(byMillis: 1000)
             source.onFix?(RawLocationFix(
-                latitude: 44.86 + Double(index) * 5 / 111_194.9, longitude: -0.56,
-                timestampMillis: Int64(Date.now.timeIntervalSince1970 * 1000),
-                horizontalAccuracy: 5, speed: 25, speedAccuracy: 1
+                latitude: 44.86 + Double(index) * 25 / 111_194.9, longitude: -0.56,
+                timestampMillis: clock.wallMillis, horizontalAccuracy: 5, speed: 25, speedAccuracy: 1
             ))
-            try await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    /// Laisse passer un rafraîchissement d'écran.
+    func refresh() async throws { try await Task.sleep(for: .milliseconds(700)) }
+
+    func write(_ text: String, to name: String) throws {
+        try FileManager.default.createDirectory(at: storage.privateDirectory, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: storage.privateDirectory.appending(path: name))
     }
 
     @Test("Au premier lancement : arrêté, aucune acquisition, aucune demande d'autorisation")
@@ -147,34 +171,96 @@ struct AppModelTests {
         #expect(model.prompt == .locationDenied)
     }
 
+    @Test("Autorisation rendue en cours de session : l'acquisition repart")
+    func accessReturnsDuringSession() {
+        model.perform(.sessionAction)
+        source.answer(.denied)
+        #expect(source.starts == 1)
+        source.answer(.granted)
+        #expect(source.starts == 2 && source.isPaused == false)
+        #expect(model.readout.sessionState == .running)
+        model.perform(.stop)
+        source.answer(.granted)
+        #expect(source.isPaused == nil)
+    }
+
     @Test("TD-21 : l'écran suit la mesure ; TD-13, I-17 : relancée, l'application revient en pause")
     func measureThenRelaunch() async throws {
         model.perform(.sessionAction)
         #expect(Notice(model) == .measurementSuspended)
-        try await drive(model, source, fixes: 16)
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(model.readout.totalDistanceMeters > 40)
+        drive(source, fixes: 21)
+        try await refresh()
+        #expect(abs(model.readout.totalDistanceMeters - 500) < 0.1)
+        #expect(model.display.totalText == "0.50 km" && model.display.speedText == "90 km/h")
         #expect(model.display.signalText == "GPS OK")
         #expect(Notice(model) == nil)
         model.perform(.adjustPartialPlus100)
         let (total, partial) = (model.readout.totalDistanceMeters, model.readout.partialDistanceMeters)
         #expect(abs(partial - total - 100) < 1e-6)
 
-        let (relaunched, relaunchedSource) = relaunch()
-        #expect(relaunched.readout.sessionState == .paused)
-        #expect(relaunched.readout.totalDistanceMeters == total)
-        #expect(relaunched.readout.partialDistanceMeters == partial)
-        #expect(relaunched.hasInterruptedSession)
+        // L'alerte reste jusqu'à ce que l'utilisateur reprenne la main, même après un
+        // second lancement ou une correction.
+        for _ in 0..<2 {
+            let (relaunched, relaunchedSource) = relaunch()
+            #expect(relaunched.readout.sessionState == .paused)
+            #expect(relaunched.readout.totalDistanceMeters == total)
+            #expect(relaunched.readout.partialDistanceMeters == partial)
+            #expect(Notice(relaunched) == .interruptedSession)
+            #expect(relaunchedSource.isPaused == true)
+        }
+        let (relaunched, _) = relaunch()
+        relaunched.perform(.adjustPartialPlus10)
         #expect(Notice(relaunched) == .interruptedSession)
-        #expect(relaunchedSource.isPaused == true)
         relaunched.perform(.sessionAction)
-        #expect(!relaunched.hasInterruptedSession)
+        #expect(Notice(relaunched) == .measurementSuspended)
+    }
+
+    @Test("TD-09 : ce qui empêche de mesurer passe avant le reste ; la pause est signalée")
+    func noticePriority() async throws {
+        model.perform(.sessionAction)
+        drive(source, fixes: 2)
+        model.perform(.sessionAction)
+        #expect(Notice(model) == .paused)
+        try write("?", to: "calibration.json")
+        let (relaunched, relaunchedSource) = relaunch()
+        #expect(relaunched.isCalibrationUnreadable)
+        #expect(Notice(relaunched) == .paused)
+
+        // Écriture impossible : un fichier occupe la place du dossier.
+        try FileManager.default.removeItem(at: storage.privateDirectory)
+        try Data().write(to: storage.privateDirectory)
+        relaunched.perform(.adjustPartialPlus10)
+        #expect(Notice(relaunched) == .persistenceFailure)
+        relaunched.perform(.sessionAction)
+        #expect(Notice(relaunched) == .measurementSuspended)
+        relaunchedSource.answer(.reduced)
+        #expect(Notice(relaunched) == .preciseLocationRequired)
+        relaunchedSource.answer(.denied)
+        #expect(Notice(relaunched) == .accessDenied)
+
+        relaunchedSource.answer(.granted)
+        try FileManager.default.removeItem(at: storage.privateDirectory)
+        drive(relaunchedSource, fixes: 6) // sauvegarde périodique retentée
+        try await refresh()
+        #expect(!relaunched.hasPersistenceFailure)
+        #expect(relaunched.readout.isLogInterrupted)
+    }
+
+    @Test("Compteurs illisibles : zéro, et une alerte jusqu'à la prochaine session")
+    func corruptedState() throws {
+        try write("{", to: "trip-state.json")
+        let (model, _) = relaunch()
+        #expect(model.isStopped && model.readout.totalDistanceMeters == 0)
+        #expect(Notice(model) == .unreadableState)
+        model.perform(.sessionAction)
+        drive(source, fixes: 1)
+        #expect(model.readout.incident == nil)
     }
 
     @Test("Interdiction ferme : la trace n'existe qu'après l'arrêt")
     func traceIsPublishedAfterStop() async throws {
         model.perform(.sessionAction)
-        try await drive(model, source, fixes: 4)
+        drive(source, fixes: 4)
         model.perform(.sessionAction)
         #expect(model.archive.traces().isEmpty)
         model.perform(.stop)
@@ -183,12 +269,33 @@ struct AppModelTests {
         let trace = try #require(model.archive.traces().first)
         #expect(model.archive.track(of: trace).points.count == 4)
         #expect(model.archive.files(of: trace).count == 2)
+        #expect(model.unpublishedLogs == 0)
+        #if canImport(Darwin)
+        // Les trajets ne partent pas dans la sauvegarde iCloud.
+        for directory in [model.archive.workDirectory, model.archive.publishedDirectory] {
+            #expect(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        }
+        #endif
+    }
+
+    @Test("Trace impossible à enregistrer : comptée, puis publiée au lancement suivant")
+    func unpublishedLogIsCounted() async throws {
+        try Data().write(to: storage.publishedDirectory) // un fichier occupe la place du dossier
+        model.perform(.sessionAction)
+        drive(source, fixes: 3)
+        model.perform(.stop)
+        for _ in 0..<50 where model.pendingPublications > 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(model.unpublishedLogs == 1)
+        try FileManager.default.removeItem(at: storage.publishedDirectory)
+        let (relaunched, _) = relaunch()
+        for _ in 0..<50 where relaunched.pendingPublications > 0 { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(relaunched.unpublishedLogs == 0 && relaunched.archive.traces().count == 1)
     }
 
     @Test("Un journal resté en attente est publié au lancement suivant, session arrêtée seulement")
-    func pendingLogIsPublishedAtLaunch() async throws {
+    func pendingLogIsPublishedAtLaunch() {
         model.perform(.sessionAction)
-        try await drive(model, source, fixes: 3)
+        drive(source, fixes: 3)
         model.saveNow()
         let (relaunched, _) = relaunch()
         #expect(relaunched.pendingPublications == 0) // en pause : rien n'est publié
@@ -208,13 +315,14 @@ struct AppModelTests {
         #expect(relaunch().0.calibration == .neutral)
     }
 
-    @Test("Calibration illisible : valeur neutre et alerte de sauvegarde")
+    @Test("Calibration illisible : valeur neutre, alerte jusqu'au prochain réglage")
     func corruptedCalibration() throws {
-        try FileManager.default.createDirectory(at: storage.privateDirectory, withIntermediateDirectories: true)
-        try Data("?".utf8).write(to: storage.privateDirectory.appending(path: "calibration.json"))
+        try write("?", to: "calibration.json")
         let (model, _) = relaunch()
         #expect(model.calibration == .neutral)
-        #expect(Notice(model) == .persistenceFailure)
+        #expect(Notice(model) == .unreadableCalibration)
+        model.adjustCalibration(byPerMille: 1)
+        #expect(Notice(model) == nil)
     }
 }
 
@@ -243,6 +351,7 @@ struct PlatformTests {
         #expect(purposes?["DistanceMeasurement"]?.isEmpty == false)
         #expect(info["UIFileSharingEnabled"] as? Bool == true)
         #expect((info["UISupportedInterfaceOrientations"] as? [String])?.count == 3)
+        #expect(BuildInfo.revision.contains(/^\d+\.\d+\.\d+\+[0-9a-f]{7,}/), "\(BuildInfo.revision)")
         #expect(Bundle.main.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)
     }
 

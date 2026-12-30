@@ -9,7 +9,8 @@
 
 Règles : une ligne et une seule par exigence ; un statut connu ; « Démontré » suppose un
 test automatique dont le titre porte l'identifiant ou est cité entre guillemets ; un test
-cité doit exister ; « Partiel », « Adapté » et « Non livré » renvoient au registre ou s'expliquent.
+cité doit exister ; « Adapté », « Partiel », « Structure », « Terrain » et « Non livré »
+s'expliquent ; toute divergence D-xx citée dans le dépôt figure au registre.
 """
 import re
 import subprocess
@@ -85,10 +86,10 @@ def main():
     errors, seen, counts = [], set(), {}
 
     for line in MATRIX.read_text().splitlines():
-        row = re.match(r"\| ((?:LE|DE|TC|TD|I|JSONL|A|V)-[^|]+?) \| ([^|]+?) \|(.*)\|$", line)
-        if not row:
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if not line.startswith("|") or len(cells) != 3 or cells[0] in ("Exigence", "---"):
             continue
-        names, status, proof = row.groups()
+        names, status, proof = cells
         cited = re.findall(r"« ([^»]+) »", proof)
         for quote in cited:
             if not any(quote in title for title in titles):
@@ -96,13 +97,17 @@ def main():
         for name in re.findall(r"`(test\w+)`", proof):
             if name not in interface:
                 errors.append(f"{names} : test d'interface {name} inconnu")
-        for divergence in re.findall(r"\bD-\d\d\b", proof):
-            if divergence not in register:
-                errors.append(f"{names} : {divergence} absente du registre")
         if status not in STATUSES:
             errors.append(f"{names} : statut « {status} » inconnu")
         if status == "Simulateur" and not re.search(r"`test\w+`", proof):
             errors.append(f"{names} : aucun test d'interface cité")
+        if status not in ("Démontré", "Simulateur") and not proof:
+            errors.append(f"{names} : statut « {status} » sans explication")
+        if not re.match(r"(?:LE|DE|TC|TD|I|JSONL|A|V)-", names):
+            borrowed = identifiers(proof)
+            if status == "Démontré" and not cited and not (borrowed and borrowed <= covered):
+                errors.append(f"{names} : dit démontré, sans test")
+            continue
         for name in names.split(", "):
             if name in seen:
                 errors.append(f"{name} : plusieurs lignes")
@@ -110,6 +115,11 @@ def main():
             counts[status] = counts.get(status, 0) + 1
             if status == "Démontré" and name not in covered and not cited:
                 errors.append(f"{name} : dit démontré, sans test qui le porte")
+    files = [*ROOT.glob("*.md"), *ROOT.glob("docs/**/*.md"), *ROOT.glob("App/**/*.swift"), *ROOT.glob("conformance/**/*.md"),
+             *ROOT.glob("Packages/TripMeterCore/[ST]*/**/*.swift")]
+    for file in files:
+        for divergence in set(re.findall(r"\bD-\d\d\b", file.read_text())) - register:
+            errors.append(f"{file.relative_to(ROOT)} : {divergence} absente du registre")
     errors += [f"{name} : absent de la matrice" for name in sorted(required - seen)]
     errors += [f"{name} : inconnu des contrats" for name in sorted(seen - required)]
     if errors:

@@ -31,6 +31,7 @@ D-04 a un effet visible sur un journal réel, la marche du 15 juin 2026 (référ
 | D-23 | La même position livrée deux fois à l'arrêt compte pour deux échantillons sur Android | Ignorée. Effet sur la sortie du 16 juin : −2,9 m sur 5 474 m. |
 | D-24 | STOP sur l'écran principal (TripDisplay §11.1), ou à l'écart des commandes rapides (TD-07, TD-25) ? | Dans le menu, avec confirmation, comme Android |
 | D-25 | La calibration agit-elle seulement sur les distances à venir (TripState §5.9, I-16), ou sur toute la distance affichée (contrat fonctionnel §7.2, I-SEP) ? | Sur toute la distance affichée, comme Android. Conséquence : à 1,020, une correction de +100 m ajoute 102 m à l'écran. **À arbitrer par le mainteneur.** |
+| D-26 | Une position rejetée ne devient jamais la référence (DE-05, I-19), ou l'ancre avance même sur rejet en mouvement (I-AVANCE-MOUV) ? | I-AVANCE-MOUV, comme Android : le contrat du filtre est le plus récent et ses tests l'imposent. Une position aberrante en mouvement devient donc l'ancre ; la suivante, trop loin d'elle, est rejetée à son tour, puis la mesure repart. **À arbitrer par le mainteneur.** |
 
 ## C. Adaptations à iOS
 

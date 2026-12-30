@@ -8,8 +8,7 @@ on:
       - Config/**
       - Packages/**
       - RallyeTripMeter.xcodeproj/**
-      - conformance/golden/**
-      - conformance/scenarios/**
+      - conformance/**
       - tools/simulateur.sh
       - .github/workflows/ios.yml
   push:
@@ -28,8 +27,10 @@ concurrency:
 jobs:
   simulateur:
     name: Compilation, tests et captures (macOS)
-    runs-on: macos-15
-    timeout-minutes: 40
+    # Mac Intel : le 30 décembre 2026, les exécuteurs arm64 (macos-15) n'étaient pas
+    # attribués, faute de capacité. L'application compilée pour iPhone reste arm64.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Compiler pour simulateur
@@ -77,7 +78,7 @@ jobs:
   captures:
     name: Publier les captures
     needs: simulateur
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    if: ${{ !cancelled() && contains(fromJSON('["success", "failure"]'), needs.simulateur.result) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

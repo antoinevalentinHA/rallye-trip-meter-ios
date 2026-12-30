@@ -31,7 +31,9 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 | Exigence | Statut | Preuve |
 |---|---|---|
 | DE-01 | Structure | Le filtre est une fonction pure qui rend un incrément |
-| DE-02, DE-03, DE-04, DE-05, DE-06, DE-07, DE-08, DE-09, DE-10, DE-11, DE-12, DE-13, DE-14, DE-15, DE-16, DE-17, DE-18, DE-21, DE-22, DE-25 | Démontré | |
+| DE-02, DE-03, DE-04, DE-06, DE-07, DE-08, DE-09, DE-10, DE-11, DE-12, DE-13, DE-14, DE-15, DE-16, DE-18, DE-21, DE-22, DE-25 | Démontré | |
+| DE-05 | Partiel | Vrai pour toute position refusée à l'admission (A-3) et à l'arrêt. En mouvement, une position rejetée par le filtre devient l'ancre, comme l'exige I-AVANCE-MOUV (D-26). |
+| DE-17 | Adapté | « DE-17 : horodatage non croissant refusé ». Exception : après un recul de l'heure de l'iPhone, la mesure repart d'une nouvelle référence (A-5). |
 | DE-19, DE-20 | Adapté | Les 8 verdicts d'Android et 4 motifs de refus remplacent les 4 décisions du contrat. « chaque position ou silence en session active donne exactement un tick motivé » |
 | DE-23 | Adapté | La vitesse affichée ne dépend pas du verdict : elle est nulle sous 0,5 m/s (DE-24) |
 | DE-24 | Partiel | Vitesse native et plancher démontrés. La vitesse calculée de secours n'est pas livrée, comme sur Android ; un tiret s'affiche. |
@@ -48,7 +50,8 @@ Une ligne par exigence normative. Les textes d'origine sont dans [`exigences.tsv
 
 | Exigence | Statut | Preuve |
 |---|---|---|
-| I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-08, I-10, I-11, I-12, I-13, I-14, I-15, I-17, I-19, I-20 | Démontré | |
+| I-01, I-02, I-03, I-04, I-05, I-06, I-07, I-08, I-10, I-11, I-12, I-13, I-14, I-15, I-17, I-20 | Démontré | |
+| I-19 | Partiel | Comme DE-05 (D-26) |
 | I-05b, I-09, I-18 | Non livré | Saisie du total, corrections du total et historique des corrections : registre, section D |
 | I-16 | Partiel | La distance enregistrée ne change jamais. L'affichage, lui, est recalculé en entier (D-25). |
 | I-21 | Structure | Seul `SignalMonitor` date les réceptions ; aucune commande n'y a accès |
@@ -101,7 +104,7 @@ Ces exigences n'ont pas d'identifiant dans le contrat d'origine.
 | §6 Session active sauvegardée automatiquement | Démontré | TC-23 |
 | §6 Écran allumé en session | Terrain | TD-11 |
 | §9 Survivre à la rotation, à l'arrière-plan et au redémarrage de l'application | Simulateur | `test1_SessionComplete`, `test2_ArrierePlanEtFermeture` |
-| §9 Survivre au verrouillage de l'écran | Terrain | |
+| §9 Survivre au verrouillage de l'écran | Terrain | Mode d'arrière-plan déclaré (LE-13), verrouillage non reproductible sur simulateur |
 | §9 Heure de départ et historique des corrections sauvegardés | Partiel | Heure de départ dans le journal de session. Historique non livré. |
 | Interdiction ferme : aucune trace pendant une session | Démontré | Quatre tests « Interdiction ferme », et `test1_SessionComplete` |
 
@@ -121,5 +124,5 @@ Ces exigences n'ont pas d'identifiant dans le contrat d'origine.
 | V-3 | Terrain | Voir TD-11 |
 | V-4 | Démontré | « toute commande est écrite aussitôt », « une coupure ne perd jamais plus de 5 s » |
 | V-5 | Structure | Écriture atomique de Foundation |
-| V-6 | Démontré | « Fichier corrompu : signalé, mis de côté, jamais écrasé » |
+| V-6 | Démontré | « Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé » |
 | V-7 | Démontré | « un échec d'écriture est signalé et ne modifie pas la mesure » |

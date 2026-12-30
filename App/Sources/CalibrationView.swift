@@ -8,6 +8,7 @@ import TripMeterCore
 struct CalibrationView: View {
     let model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationStack {
@@ -19,7 +20,10 @@ struct CalibrationView: View {
                             .foregroundStyle(Palette.value)
                             .accessibilityIdentifier("coefficient")
                     }
-                    HStack(spacing: 8) {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: textSize.isAccessibilitySize ? 2 : 4),
+                        spacing: 8
+                    ) {
                         step(-10, "−0.010")
                         step(-1, "−0.001")
                         step(1, "+0.001")

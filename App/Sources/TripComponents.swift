@@ -27,18 +27,21 @@ struct ValueCard: View {
     let value: String
     let emphasis: Emphasis
     var hint: String?
+    /// Libellé et valeur côte à côte, quand la hauteur manque.
+    var isRow = false
 
     private static let unitScale: CGFloat = 0.42
     private static let digitWidth: CGFloat = 0.62
 
     var body: some View {
-        VStack(spacing: 0) {
+        let layout = isRow ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 0))
+        layout {
             Text(label)
                 .font((emphasis == .primary ? Font.headline : .subheadline).weight(.bold))
                 .foregroundStyle(Palette.label)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: isRow ? nil : .infinity, alignment: .leading)
             GeometryReader { geometry in
                 valueText(size: fontSize(in: geometry.size))
                     .foregroundStyle(Palette.value)
@@ -61,6 +64,7 @@ struct ValueCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label.capitalized)
         .accessibilityValue(value == "—" ? "inconnue" : value)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
     private var parts: (number: String, unit: String?) {
@@ -107,6 +111,7 @@ struct CorrectionButton: View {
         .buttonStyle(PressableStyle())
         .sensoryFeedback(.impact, trigger: taps)
         .accessibilityLabel(spoken)
+        .accessibilityInputLabels([label, spoken])
         .accessibilityIdentifier("correction\(label)")
     }
 }
@@ -120,44 +125,29 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-/// Statut GPS, autorisation et session : texte et symbole, jamais la couleur seule.
-struct StatusBar: View {
+/// État du signal : texte et symbole, jamais la couleur seule.
+struct GpsStatus: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            Label {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model.display.signalText).font(.subheadline.weight(.bold))
-                    if let accuracy = model.display.accuracyText {
-                        Text(accuracy).font(.caption.monospacedDigit())
-                    }
+        Label {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.display.signalText).font(.subheadline.weight(.bold))
+                if let accuracy = model.display.accuracyText {
+                    Text(accuracy).font(.caption.monospacedDigit())
                 }
-            } icon: {
-                Image(systemName: signalStyle.symbol)
             }
-            .foregroundStyle(signalStyle.color)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("gpsStatus")
-            Spacer(minLength: 0)
-            Text(accessText)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(model.access == .granted ? Palette.label : Palette.failure)
-                .accessibilityIdentifier("access")
-            Spacer(minLength: 0)
-            Text(model.display.sessionText)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(Palette.value)
-                .accessibilityIdentifier("sessionStatus")
+        } icon: {
+            Image(systemName: style.symbol)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .padding(.horizontal, 12)
-        .frame(height: 46)
-        .background(Palette.card, in: .rect(cornerRadius: 14))
+        .fixedSize()
+        .foregroundStyle(style.color)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("gpsStatus")
     }
 
-    private var signalStyle: (symbol: String, color: Color) {
+    private var style: (symbol: String, color: Color) {
         switch model.readout.signal {
         case .unknown: ("location.slash", Palette.label)
         case .searching: ("magnifyingglass", Palette.caution)
@@ -167,41 +157,54 @@ struct StatusBar: View {
         case .lost: ("location.slash.fill", Palette.failure)
         }
     }
+}
 
-    private var accessText: String {
-        switch model.access {
-        case .undetermined: "POSITION ?"
-        case .granted: "POSITION OK"
-        case .denied: "POSITION REFUSÉE"
-        case .reduced: "POSITION APPROX."
-        }
+struct SessionStatus: View {
+    let model: AppModel
+
+    var body: some View {
+        Text(model.display.sessionText)
+            .font(.subheadline.weight(.bold))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(model.readout.sessionState == .paused ? Palette.caution : Palette.value)
+            .accessibilityIdentifier("sessionStatus")
     }
 }
 
-/// Ce qui empêche la mesure ou la sauvegarde, du plus grave au moins grave.
+/// Ce que l'utilisateur doit savoir en priorité : d'abord ce qui empêche de mesurer,
+/// puis ce qui menace les compteurs, enfin ce qui s'est passé.
 enum Notice: String {
-    case persistenceFailure = "ERREUR SAUVEGARDE"
     case accessDenied = "GPS NON AUTORISÉ"
     case preciseLocationRequired = "POSITION EXACTE REQUISE"
     case measurementSuspended = "DISTANCE NON MESURÉE"
+    case persistenceFailure = "ERREUR SAUVEGARDE"
+    case unreadableState = "SAUVEGARDE ILLISIBLE"
     case interruptedSession = "SESSION INTERROMPUE"
+    case paused = "SESSION EN PAUSE"
+    case unreadableCalibration = "CALIBRATION ILLISIBLE"
+    case logInterrupted = "JOURNAL INTERROMPU"
 
     @MainActor
     init?(_ model: AppModel) {
-        if model.hasPersistenceFailure {
-            self = .persistenceFailure
-        } else if model.access == .denied {
-            self = .accessDenied
-        } else if model.access == .reduced {
-            self = .preciseLocationRequired
-        } else if model.display.isMeasurementSuspended {
-            self = .measurementSuspended
-        } else if model.hasInterruptedSession {
-            self = .interruptedSession
-        } else {
-            return nil
-        }
+        let readout = model.readout
+        let candidates: [(Notice, Bool)] = [
+            (.accessDenied, model.access == .denied),
+            (.preciseLocationRequired, model.access == .reduced),
+            (.measurementSuspended, model.display.isMeasurementSuspended),
+            (.persistenceFailure, model.hasPersistenceFailure),
+            (.unreadableState, readout.incident == .unreadableState),
+            (.interruptedSession, readout.incident == .interruptedSession),
+            (.paused, readout.sessionState == .paused),
+            (.unreadableCalibration, model.isCalibrationUnreadable),
+            (.logInterrupted, readout.isLogInterrupted),
+        ]
+        guard let first = candidates.first(where: \.1) else { return nil }
+        self = first.0
     }
+
+    /// La pause est un choix de l'utilisateur, pas un défaut.
+    var isFault: Bool { self != .paused }
 }
 
 /// Emplacement fixe : une alerte ne déplace ni ne masque les compteurs (TD-09).
@@ -209,18 +212,24 @@ struct NoticeBanner: View {
     let notice: Notice?
 
     var body: some View {
-        if let notice {
-            Label(notice.rawValue, systemImage: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.heavy))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .foregroundStyle(Palette.onFailure)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(Palette.failure, in: .capsule)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(notice.rawValue)
-                .accessibilityIdentifier("notice")
+        ZStack {
+            if let notice {
+                Label(notice.rawValue, systemImage: notice.isFault ? "exclamationmark.triangle.fill" : "pause.circle.fill")
+                    .font(.subheadline.weight(.heavy))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .foregroundStyle(notice.isFault ? Palette.onFailure : Palette.onCaution)
+                    .padding(.horizontal, 12)
+                    .frame(height: 34)
+                    .background(notice.isFault ? Palette.failure : Palette.caution, in: .capsule)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(notice.rawValue)
+                    .accessibilityIdentifier("notice")
+            }
+        }
+        .onChange(of: notice) { _, notice in
+            guard let notice else { return }
+            AccessibilityNotification.Announcement(notice.rawValue.capitalized).post()
         }
     }
 }

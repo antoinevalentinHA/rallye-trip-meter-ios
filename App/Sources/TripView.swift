@@ -45,16 +45,33 @@ struct TripView: View {
     // MARK: - Dispositions
 
     private var portrait: some View {
-        VStack(spacing: 10) {
-            topBar
-            partialCard.layoutPriority(1)
-            ValueCard(label: "TOTAL", value: model.display.totalText, emphasis: .secondary)
-                .accessibilityIdentifier("total")
-            ValueCard(label: "VITESSE", value: model.display.speedText, emphasis: .tertiary)
-                .accessibilityIdentifier("speed")
-            StatusBar(model: model)
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                NoticeBanner(notice: Notice(model))
+                Spacer(minLength: 0)
+                options
+            }
+            .frame(height: 44)
+            GeometryReader { geometry in
+                let height = geometry.size.height - 16
+                VStack(spacing: 8) {
+                    partialCard.frame(height: height * 0.46)
+                    totalCard.frame(height: height * 0.29)
+                    speedCard(isRow: false).frame(height: height * 0.25)
+                }
+            }
+            HStack(spacing: 8) {
+                GpsStatus(model: model)
+                Spacer(minLength: 0)
+                calibrationBadge
+                Spacer(minLength: 0)
+                SessionStatus(model: model)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 46)
+            .background(Palette.card, in: .rect(cornerRadius: 14))
             corrections(height: 72)
-            sessionButton(height: 72)
+            sessionButton(height: 72).padding(.top, 6)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
@@ -62,20 +79,29 @@ struct TripView: View {
 
     private var landscape: some View {
         VStack(spacing: 6) {
-            topBar
+            HStack(spacing: 12) {
+                GpsStatus(model: model)
+                SessionStatus(model: model)
+                NoticeBanner(notice: Notice(model))
+                Spacer(minLength: 0)
+                calibrationBadge
+                options
+            }
+            .frame(height: 44)
+            .dynamicTypeSize(...DynamicTypeSize.large)
             GeometryReader { geometry in
                 HStack(spacing: 12) {
                     partialCard.frame(width: (geometry.size.width - 12) * 0.56)
                     VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ValueCard(label: "TOTAL", value: model.display.totalText, emphasis: .secondary)
-                                .accessibilityIdentifier("total")
-                            ValueCard(label: "VITESSE", value: model.display.speedText, emphasis: .tertiary)
-                                .accessibilityIdentifier("speed")
+                        GeometryReader { values in
+                            let height = values.size.height - 8
+                            VStack(spacing: 8) {
+                                totalCard.frame(height: height * 0.62)
+                                speedCard(isRow: true).frame(height: height * 0.38)
+                            }
                         }
-                        StatusBar(model: model)
-                        corrections(height: 64)
-                        sessionButton(height: 60)
+                        corrections(height: 60)
+                        sessionButton(height: 56)
                     }
                 }
             }
@@ -87,39 +113,19 @@ struct TripView: View {
 
     // MARK: - Éléments
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            NoticeBanner(notice: Notice(model))
-            Spacer(minLength: 0)
-            if let calibration = model.display.calibrationText {
-                Text(calibration)
-                    .font(.subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(Palette.label)
-                    .fixedSize()
-                    .accessibilityIdentifier("calibrationBadge")
-            }
-            optionsMenu
-        }
-        .frame(height: 40)
+    private var options: some View {
+        OptionsMenu(isStopped: model.isStopped, model: model, sheet: $sheet).equatable()
     }
 
-    private var optionsMenu: some View {
-        Menu {
-            Button("Terminer la session", role: .destructive) { model.prompt = .stop }
-                .disabled(model.isStopped)
-            Button("Réinitialiser total") { model.prompt = .resetTotal }
-            Button("Nouveau parcours") { model.prompt = .newRun }
-            Divider()
-            Button("Calibration") { sheet = .calibration }
-            Button("Traces") { sheet = .traces }
-                .disabled(!model.isStopped)
-        } label: {
-            Label("OPTIONS", systemImage: "ellipsis.circle")
-                .font(.subheadline.weight(.bold))
-                .frame(minWidth: 44, minHeight: 40)
+    @ViewBuilder
+    private var calibrationBadge: some View {
+        if let calibration = model.display.calibrationText {
+            Text(calibration)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(Palette.label)
+                .fixedSize()
+                .accessibilityIdentifier("calibrationBadge")
         }
-        .menuOrder(.fixed)
-        .accessibilityIdentifier("options")
     }
 
     private var partialCard: some View {
@@ -135,8 +141,19 @@ struct TripView: View {
         .accessibilityLabel("Partiel")
         .accessibilityValue(model.display.partialText)
         .accessibilityHint("Remet le partiel à zéro")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .accessibilityAction { model.perform(.resetPartial) }
         .accessibilityIdentifier("partial")
+    }
+
+    private var totalCard: some View {
+        ValueCard(label: "TOTAL", value: model.display.totalText, emphasis: .secondary)
+            .accessibilityIdentifier("total")
+    }
+
+    private func speedCard(isRow: Bool) -> some View {
+        ValueCard(label: "VITESSE", value: model.display.speedText, emphasis: .tertiary, isRow: isRow)
+            .accessibilityIdentifier("speed")
     }
 
     private func corrections(height: CGFloat) -> some View {
@@ -146,7 +163,7 @@ struct TripView: View {
                 .foregroundStyle(Palette.label)
                 .lineLimit(1)
                 .accessibilityHidden(true)
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 CorrectionButton(label: "−100", spoken: "Partiel moins cent mètres", height: height) {
                     model.perform(.adjustPartialMinus100)
                 }
@@ -163,16 +180,21 @@ struct TripView: View {
         }
     }
 
+    /// PAUSE est plus discret : la commande pleine est celle qui fait compter.
     private func sessionButton(height: CGFloat) -> some View {
-        Button { model.perform(.sessionAction) } label: {
-            Text(model.display.sessionActionText)
+        let isRunning = model.readout.sessionState == .running
+        return Button { model.perform(.sessionAction) } label: {
+            Label(model.display.sessionActionText, systemImage: isRunning ? "pause.fill" : "play.fill")
                 .font(.title.weight(.heavy))
+                .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .foregroundStyle(Palette.onAccent)
-                .background(Palette.accent, in: .rect(cornerRadius: 18))
+                .foregroundStyle(isRunning ? Palette.accent : Palette.onAccent)
+                .background(isRunning ? Palette.card : Palette.accent, in: .rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Palette.accent, lineWidth: 2) }
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel(model.display.sessionActionText)
         .accessibilityIdentifier("sessionAction")
     }
 
@@ -203,6 +225,38 @@ struct TripView: View {
     }
 }
 
+/// Ne dépend que de l'arrêt de la session : reconstruit à chaque rafraîchissement des
+/// compteurs, le menu ouvert perdrait le doigt de l'utilisateur en roulant.
+private struct OptionsMenu: View, Equatable {
+    let isStopped: Bool
+    let model: AppModel
+    @Binding var sheet: TripView.Sheet?
+
+    nonisolated static func == (one: OptionsMenu, other: OptionsMenu) -> Bool { one.isStopped == other.isStopped }
+
+    var body: some View {
+        Menu {
+            Button("Terminer la session", role: .destructive) { model.prompt = .stop }
+                .disabled(isStopped)
+            Button("Réinitialiser total") { model.prompt = .resetTotal }
+            Button("Nouveau parcours") { model.prompt = .newRun }
+            Divider()
+            Button("Calibration") { sheet = .calibration }
+            Button("Traces") { sheet = .traces }
+                .disabled(!isStopped)
+        } label: {
+            Label("OPTIONS", systemImage: "ellipsis.circle")
+                .font(.subheadline.weight(.bold))
+                .lineLimit(1)
+                .fixedSize()
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("options")
+    }
+}
+
 private extension AppModel.Prompt {
     var title: String {
         switch self {
@@ -220,7 +274,7 @@ private extension AppModel.Prompt {
         case .resetTotal: "Le total sera remis à zéro. Le partiel sera conservé."
         case .newRun: "Le total et le partiel seront remis à zéro. La session en cours est conservée."
         case .locationDenied:
-            "Sans accès à la position, aucune distance ne peut être mesurée. Autorisez la position « Lorsque l’app est active »."
+            "Sans accès à la position, aucune distance ne peut être mesurée. Autorisez la position « Lorsque l’app est active ». Si le service de localisation est coupé, rétablissez-le dans Confidentialité et sécurité."
         case .preciseLocationRequired:
             "La position approximative est imprécise de plusieurs kilomètres. Activez « Position exacte » pour mesurer une distance."
         }

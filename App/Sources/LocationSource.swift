@@ -61,7 +61,7 @@ final class CoreLocationSource: NSObject, LocationSource {
     func requestAccess() { manager.requestWhenInUseAuthorization() }
 
     func requestPreciseAccess(completion: @escaping @MainActor () -> Void) {
-        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.preciseLocationPurpose) { _ in
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: Self.preciseLocationPurpose) { @Sendable _ in
             Task { @MainActor in completion() }
         }
     }

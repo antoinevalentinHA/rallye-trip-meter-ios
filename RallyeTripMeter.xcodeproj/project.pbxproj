@@ -133,6 +133,7 @@
 				52544D00000000000000001A /* Sources */,
 				52544D000000000000000012 /* Frameworks */,
 				52544D00000000000000001B /* Resources */,
+				52544D0000000000000000AA /* Révision du code source */,
 			);
 			buildRules = (
 			);
@@ -262,6 +263,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		52544D0000000000000000AA /* Révision du code source */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Révision du code source";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# Inscrite dans chaque journal de session. Sans Git, elle reste vide.\nrevision=$(git -C \"$SRCROOT\" rev-parse --short HEAD 2>/dev/null) || exit 0\ngit -C \"$SRCROOT\" diff --quiet HEAD || revision=\"$revision-modifiee\"\n/usr/libexec/PlistBuddy -c \"Set :RTMSourceRevision $revision\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		52544D00000000000000001A /* Sources */ = {

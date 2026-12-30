@@ -18,13 +18,16 @@ reports="$PWD/reports"
 derived="$PWD/build/DerivedData"
 mkdir -p "$reports"
 
-# Identifiant d'un simulateur du type demandé, créé au besoin sur le dernier iOS installé.
+# Identifiant d'un simulateur du type demandé, créé au besoin sur le dernier iOS installé
+# que ce Xcode sait piloter.
 simulator() {
     local name="$1" type="com.apple.CoreSimulator.SimDeviceType.$2" runtime id
     runtime="$(xcrun simctl list runtimes available -j | python3 -c '
 import json, sys
+version = lambda text: [int(n) for n in text.split(".")][:2]
 ios = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
-print(max(ios, key=lambda r: [int(n) for n in r["version"].split(".")])["identifier"])')"
+usable = [r for r in ios if version(r["version"]) <= version(sys.argv[1])] or ios
+print(max(usable, key=lambda r: version(r["version"]))["identifier"])' "$(xcrun --sdk iphonesimulator --show-sdk-version)")"
     id="$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 devices = json.load(sys.stdin)["devices"].get(sys.argv[1], [])
@@ -36,9 +39,9 @@ main_device() { simulator "RTM iPhone 16 Pro" iPhone-16-Pro; }
 small_device() { simulator "RTM iPhone SE" iPhone-SE-3rd-generation; }
 large_device() { simulator "RTM iPhone 16 Pro Max" iPhone-16-Pro-Max; }
 
-run_tests() { # nom, simulateur, options xcodebuild
-    local name="$1" device="$2" status
-    shift 2
+run_tests() { # nom, nombre minimal d'essais, simulateur, options xcodebuild
+    local name="$1" minimum="$2" device="$3" status
+    shift 3
     # xcodebuild refuse d'écraser un résultat existant.
     rm -rf "${reports:?}/${name:?}.xcresult"
     set +e
@@ -48,6 +51,16 @@ run_tests() { # nom, simulateur, options xcodebuild
     status=$?
     set -e
     grep -E "error:|✘|✔ Test run|Executed|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
+    # Une sélection vide réussit sans rien exécuter : le nombre d'essais est donc exigé.
+    xcrun xcresulttool get test-results summary --path "$reports/$name.xcresult" --compact \
+        > "$reports/$name.json" || return 1
+    python3 - "$reports/$name.json" "$minimum" <<'PY' || return 1
+import json, sys
+result = json.load(open(sys.argv[1]))
+passed, failed = result["passedTests"], result["failedTests"]
+print(f"{passed} essais réussis, {failed} échoués, {result['skippedTests']} ignorés")
+sys.exit(passed < int(sys.argv[2]))
+PY
     return "$status"
 }
 
@@ -70,7 +83,7 @@ compiler-iphone)
     /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :MinimumOSVersion" "$app/Info.plist"
     ;;
 unitaires)
-    run_tests unitaires "$(main_device)" \
+    run_tests unitaires 140 "$(main_device)" \
         -only-testing:TripMeterCoreTests -only-testing:RallyeTripMeterTests
     ;;
 interface)
@@ -79,7 +92,7 @@ interface)
     # 111 km plein nord : le trajet ne s'achève pas pendant la campagne.
     xcrun simctl location "$device" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
     status=0
-    run_tests interface "$device" -only-testing:RallyeTripMeterUITests || status=$?
+    run_tests interface 5 "$device" -only-testing:RallyeTripMeterUITests || status=$?
     xcrun simctl location "$device" clear
     exit "$status"
     ;;
@@ -87,7 +100,7 @@ dispositions)
     status=0
     for device in "$(small_device)" "$(large_device)"; do
         xcrun simctl bootstatus "$device" -b > /dev/null
-        run_tests "disposition-$device" "$device" \
+        run_tests "disposition-$device" 1 "$device" \
             -only-testing:RallyeTripMeterUITests/TripUITests/test4_Disposition || status=$?
         xcrun simctl shutdown "$device"
     done

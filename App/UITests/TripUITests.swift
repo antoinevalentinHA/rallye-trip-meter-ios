@@ -4,8 +4,8 @@
 import XCTest
 
 /// Parcours réels sur simulateur. Les positions viennent du simulateur
-/// (`simctl location start`, voir .github/workflows/ios.yml) et traversent Core
-/// Location : rien n'est injecté dans l'application.
+/// (`simctl location start`, voir tools/simulateur.sh) et traversent Core Location :
+/// rien n'est injecté dans l'application.
 @MainActor
 final class TripUITests: XCTestCase {
     private var app: XCUIApplication!
@@ -64,15 +64,25 @@ final class TripUITests: XCTestCase {
         button.tap()
     }
 
+    private var permission: XCUIElement {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    }
+
+    /// La demande d'autorisation parle la langue du simulateur, l'application le français.
+    private func answerPermission(_ french: String, _ english: String) {
+        permission.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", french, english))
+            .firstMatch.tap()
+    }
+
     private func startSession() {
-        app.buttons["sessionAction"].tap()
-        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permission.waitForExistence(timeout: 3) {
+        let button = app.buttons["sessionAction"]
+        button.tap()
+        wait(15, "demande d'autorisation ou session active") { permission.exists || button.label == "PAUSE" }
+        if permission.exists {
             capture("autorisation")
-            let allow = permission.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'active' OR label CONTAINS[c] 'While Using'"))
-            allow.firstMatch.tap()
+            answerPermission("active", "While Using")
         }
-        wait(10, "session active") { app.buttons["sessionAction"].label == "PAUSE" }
+        wait(10, "session active") { button.label == "PAUSE" }
     }
 
     private func stopSession() {
@@ -81,30 +91,63 @@ final class TripUITests: XCTestCase {
         wait(5, "session arrêtée") { app.buttons["sessionAction"].label == "START" }
     }
 
-    /// Tout est visible, touchable et dans l'écran, sans défilement.
+    /// Tout est visible, touchable, lisible et dans l'écran, sans défilement.
     private func assertEverythingFits(_ context: String) {
         let screen = app.windows.firstMatch.frame
-        let identifiers = [
-            "partial", "total", "speed", "gpsStatus", "sessionStatus", "options",
-            "correction−100", "correction−10", "correction+10", "correction+100", "sessionAction",
+        let isLandscape = screen.width > screen.height
+        // Hauteur minimale de chaque élément, en points.
+        let minimums: [(String, CGFloat)] = [
+            ("partial", 140), ("total", 80), ("speed", isLandscape ? 48 : 75),
+            ("correction−100", 56), ("correction−10", 56), ("correction+10", 56), ("correction+100", 56),
+            ("sessionAction", 56), ("options", 44), ("gpsStatus", 14), ("sessionStatus", 14),
         ]
-        for identifier in identifiers {
+        for (identifier, height) in minimums {
             let item = element(identifier)
             XCTAssertTrue(item.exists, "\(context) : \(identifier) absent")
             XCTAssertTrue(screen.contains(item.frame), "\(context) : \(identifier) sort de l'écran \(item.frame)")
+            XCTAssertGreaterThanOrEqual(item.frame.height.rounded(), height, "\(context) : \(identifier) trop petit")
         }
-        for identifier in identifiers.suffix(5) + ["partial", "options"] {
+        for identifier in ["partial", "options", "sessionAction", "correction−100", "correction−10", "correction+10", "correction+100"] {
             XCTAssertTrue(element(identifier).isHittable, "\(context) : \(identifier) non touchable")
         }
-        for identifier in identifiers.suffix(5) {
-            XCTAssertGreaterThanOrEqual(element(identifier).frame.height, 56, "\(context) : \(identifier) trop petit")
+        let all = (minimums.map(\.0) + ["notice", "calibrationBadge"]).filter { element($0).exists }
+        for (index, one) in all.enumerated() {
+            for other in all[(index + 1)...] {
+                let overlap = element(one).frame.intersection(element(other).frame)
+                XCTAssertTrue(overlap.isNull || overlap.width < 1 || overlap.height < 1, "\(context) : \(one) recouvre \(other)")
+            }
         }
         XCTAssertEqual(app.scrollViews.count, 0, "\(context) : l'écran principal défile")
         let partial = element("partial").frame
         XCTAssertGreaterThan(partial.width * partial.height, element("total").frame.width * element("total").frame.height)
     }
 
+    private func rotate(_ orientation: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = orientation
+        wait(5, "rotation") {
+            let screen = app.windows.firstMatch.frame
+            return (screen.width > screen.height) == orientation.isLandscape
+        }
+        pause(1)
+    }
+
     // MARK: - Essais
+
+    /// Position refusée : aucune session ne démarre, et l'application dit pourquoi.
+    func test0_PositionRefusee() {
+        app.terminate()
+        app.resetAuthorizationStatus(for: .location)
+        defer { app.resetAuthorizationStatus(for: .location) }
+        app.launch()
+        app.buttons["sessionAction"].tap()
+        wait(15, "demande d'autorisation") { permission.exists }
+        answerPermission("Ne pas", "Don")
+        XCTAssertTrue(app.alerts["GPS non autorisé"].waitForExistence(timeout: 10))
+        capture("position-refusee")
+        app.alerts.buttons["Annuler"].tap()
+        XCTAssertEqual(app.buttons["sessionAction"].label, "START")
+        XCTAssertEqual(element("notice").label, "GPS NON AUTORISÉ")
+    }
 
     func test1_SessionComplete() {
         capture("portrait-arrete")
@@ -124,11 +167,21 @@ final class TripUITests: XCTestCase {
         app.buttons["correction+100"].tap()
         XCTAssertEqual(meters("partial") - meters("total") - before, 100, accuracy: 25)
 
+        // Le menu reste ouvert et utilisable pendant que les compteurs défilent.
+        element("options").tap()
+        let resetTotal = app.buttons["Réinitialiser total"].firstMatch
+        XCTAssertTrue(resetTotal.waitForExistence(timeout: 3))
+        pause(5)
+        XCTAssertTrue(resetTotal.isHittable, "Menu refermé par le rafraîchissement")
+        resetTotal.tap()
+        let kept = meters("partial")
+        app.alerts.buttons["Réinitialiser"].tap()
+        XCTAssertLessThan(meters("total"), 100)
+        XCTAssertGreaterThanOrEqual(meters("partial"), kept)
+
         // Rotation : rien n'est perdu (TD-13).
         let beforeRotation = meters("total")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        wait(5, "paysage") { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
-        pause(1)
+        rotate(.landscapeLeft)
         XCTAssertGreaterThanOrEqual(meters("total"), beforeRotation)
         assertEverythingFits("paysage actif")
         capture("paysage-actif")
@@ -140,9 +193,9 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("total"), paused.0)
         XCTAssertEqual(meters("partial"), paused.1)
         XCTAssertEqual(element("speed").value as? String, "0 km/h")
+        XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
         capture("paysage-pause")
-        XCUIDevice.shared.orientation = .portrait
-        pause(1)
+        rotate(.portrait)
         element("options").tap()
         XCTAssertTrue(app.buttons["Traces"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Traces"].firstMatch.isEnabled)
@@ -153,10 +206,11 @@ final class TripUITests: XCTestCase {
         app.alerts.buttons["Annuler"].tap()
         XCTAssertEqual(app.buttons["sessionAction"].label, "REPRISE")
 
-        // Reprise : environ 80 m roulés pendant la pause ne sont pas rattrapés (I-12).
+        // Reprise : plus de 150 m roulés pendant la pause ne sont pas rattrapés (I-12), et
+        // la mesure repart aussitôt.
         app.buttons["sessionAction"].tap()
-        pause(3)
-        XCTAssertLessThan(meters("total") - paused.0, 60)
+        wait(20, "mesure reprise") { meters("total") > paused.0 }
+        XCTAssertLessThan(meters("total") - paused.0, 100)
 
         // Remise à zéro du partiel : le total est intact.
         let total = meters("total")
@@ -197,7 +251,7 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(element("notice").label, "SESSION INTERROMPUE")
         capture("session-interrompue")
         app.buttons["sessionAction"].tap()
-        wait(5, "alerte levée") { !element("notice").exists }
+        wait(15, "alerte levée") { !element("notice").exists }
         stopSession()
     }
 
@@ -206,7 +260,8 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("partial"), 1000)
         choose("Calibration")
         for _ in 0..<5 { app.buttons["+0.010"].tap() }
-        XCTAssertTrue(app.staticTexts["1.050"].exists)
+        let coefficient = NSPredicate(format: "label CONTAINS '1.050' OR value CONTAINS '1.050'")
+        XCTAssertTrue(app.descendants(matching: .any).matching(coefficient).firstMatch.exists)
         capture("calibration")
         app.buttons["Fermer"].tap()
         XCTAssertEqual(meters("partial"), 1050)
@@ -218,16 +273,40 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("partial"), 1000)
     }
 
-    /// Joué sur plusieurs tailles d'iPhone.
+    /// Joué sur plusieurs tailles d'iPhone, dans le cas le plus chargé : alerte, calibration
+    /// et distances à quatre chiffres.
     func test4_Disposition() {
         let model = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "iPhone"
         for _ in 0..<12 { app.buttons["correction+100"].tap() }
-        assertEverythingFits("\(model) portrait")
-        capture("\(model) portrait")
-        XCUIDevice.shared.orientation = .landscapeRight
-        wait(5, "paysage") { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
-        pause(1)
-        assertEverythingFits("\(model) paysage")
-        capture("\(model) paysage")
+        choose("Calibration")
+        app.buttons["+0.010"].tap()
+        app.buttons["Fermer"].tap()
+        startSession()
+        app.buttons["sessionAction"].tap()
+        XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
+            rotate(orientation)
+            assertEverythingFits("\(model) \(name)")
+            capture("\(model) \(name)")
+        }
+
+        // Même écran avec la plus grande taille de texte que l'écran principal suit.
+        rotate(.portrait)
+        app.terminate()
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
+            rotate(orientation)
+            assertEverythingFits("\(model) \(name), grand texte")
+            capture("\(model) \(name) grand texte")
+        }
+        rotate(.portrait)
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        choose("Calibration")
+        app.buttons["Réinitialiser"].tap()
+        app.buttons["Fermer"].tap()
+        stopSession()
     }
 }

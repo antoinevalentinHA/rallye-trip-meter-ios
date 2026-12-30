@@ -35,9 +35,9 @@ final class AppModel {
     private(set) var readout: TripReadout
     private(set) var calibration: CalibrationCoefficient
     private(set) var access: LocationAccess
-    /// Une session active a été interrompue par la fermeture de l'application.
-    private(set) var hasInterruptedSession: Bool
     private(set) var pendingPublications = 0
+    /// Journaux de sessions terminées qui n'ont pas pu devenir des traces.
+    private(set) var unpublishedLogs = 0
     var prompt: Prompt?
 
     @ObservationIgnored let archive: SessionTraceArchive
@@ -48,7 +48,9 @@ final class AppModel {
     @ObservationIgnored private var publication: Task<Void, Never>?
     /// START touché avant que l'autorisation ne soit accordée.
     @ObservationIgnored private var isStartPending = false
-    @ObservationIgnored private var hasCalibrationFailure = false
+    private var hasCalibrationSaveFailure = false
+    /// Le coefficient sauvegardé était illisible : l'application est revenue à 1,000.
+    private(set) var isCalibrationUnreadable = false
 
     init(source: any LocationSource, storage: Storage = .standard, clock: any RuntimeClock = SystemClock()) {
         self.source = source
@@ -66,11 +68,10 @@ final class AppModel {
             calibration = try calibrationStore.load() ?? .neutral
         } catch {
             calibration = .neutral
-            hasCalibrationFailure = true
+            isCalibrationUnreadable = true
         }
         readout = runtime.readout
         access = source.access
-        hasInterruptedSession = runtime.restoredInterruptedSession
 
         source.onFix = { [weak self] in self?.runtime.receive($0) }
         source.onAccessChange = { [weak self] in self?.accessDidChange() }
@@ -84,17 +85,11 @@ final class AppModel {
     // MARK: - Commandes
 
     func perform(_ command: TripCommand) {
-        if command == .sessionAction {
-            guard canStartOrResume() else { return }
-            hasInterruptedSession = false
-        }
+        if command == .sessionAction, !canStartOrResume() { return }
         let previous = runtime.state.sessionState
         runtime.perform(command)
         if runtime.state.sessionState != previous { sessionDidChange() }
-        if command == .stop {
-            hasInterruptedSession = false
-            publishFinishedSessions()
-        }
+        if command == .stop { publishFinishedSessions() }
         refresh()
     }
 
@@ -120,6 +115,8 @@ final class AppModel {
     private func accessDidChange() {
         let previous = access
         access = source.access
+        // Autorisation retirée puis rendue en cours de session : l'acquisition repart.
+        if access == .granted, runtime.needsAcquisition { startSource() }
         guard isStartPending, access != .undetermined else { return }
         switch access {
         case .granted:
@@ -151,13 +148,14 @@ final class AppModel {
         calibration = value
         do {
             try calibrationStore.save(value)
-            hasCalibrationFailure = false
+            hasCalibrationSaveFailure = false
+            isCalibrationUnreadable = false
         } catch {
-            hasCalibrationFailure = true
+            hasCalibrationSaveFailure = true
         }
     }
 
-    var hasPersistenceFailure: Bool { readout.hasPersistenceFailure || hasCalibrationFailure }
+    var hasPersistenceFailure: Bool { readout.hasPersistenceFailure || hasCalibrationSaveFailure }
 
     /// À appeler quand l'application quitte l'écran ou se ferme.
     func saveNow() { runtime.flush() }
@@ -165,14 +163,13 @@ final class AppModel {
     // MARK: - Cycle de vie
 
     private func sessionDidChange() {
-        let session = runtime.state.sessionState
         guard runtime.needsAcquisition else {
             source.stop()
             timer?.invalidate()
             timer = nil
             return
         }
-        source.start(isPaused: session == .paused)
+        startSource()
         guard timer == nil else { return }
         let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -183,6 +180,8 @@ final class AppModel {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
+
+    private func startSource() { source.start(isPaused: runtime.state.sessionState == .paused) }
 
     private func refresh() {
         let current = runtime.readout
@@ -196,7 +195,7 @@ final class AppModel {
         pendingPublications += 1
         publication = Task { [previous = publication] in
             await previous?.value
-            await Task.detached(priority: .userInitiated) { _ = archive.publish(logs) }.value
+            unpublishedLogs = await Task.detached(priority: .userInitiated) { archive.publish(logs) }.value
             pendingPublications -= 1
         }
     }
