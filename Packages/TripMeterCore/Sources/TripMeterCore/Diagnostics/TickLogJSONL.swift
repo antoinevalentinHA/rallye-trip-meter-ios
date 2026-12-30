@@ -51,8 +51,16 @@ public enum TickLogJSONL {
         try line.double("delta_total_m", entry.deltaTotalMeters)
         try line.double("total_m", entry.totalMeters)
         if let annotations {
-            line.string("ios_refusal", annotations.refusal?.rawValue)
+            line.string("ios_admission", annotations.admission?.rawValue)
             line.string("ios_reference_reset", annotations.referenceReset?.rawValue)
+            line.number("ios_age_ms", annotations.ageMillis.map(String.init))
+            let fix = annotations.unmeasured
+            line.number("ios_fix_ts_ms", fix.map { String($0.timestampMillis) })
+            // Une position invalide peut porter des valeurs non finies, interdites en JSON.
+            try line.double("ios_fix_lat", fix?.latitude.finite)
+            try line.double("ios_fix_lon", fix?.longitude.finite)
+            try line.double("ios_fix_accuracy_m", fix?.horizontalAccuracy.finite)
+            try line.double("ios_fix_speed_mps", fix?.speed.finite)
         }
         return line.finish()
     }
@@ -113,15 +121,6 @@ public enum TickLogJSONL {
 
     public static func decodeEntry(_ line: String) throws -> TickLogEntry {
         try entry(from: Fields(parsing: line, expectedType: "tick"))
-    }
-
-    /// Clés `ios_*` d'une ligne tick. Absentes d'un journal Android : tout `nil`.
-    public static func decodeAnnotations(_ line: String) throws -> TickLogAnnotations {
-        let fields = try Fields(parsing: line, expectedType: "tick")
-        return TickLogAnnotations(
-            refusal: try fields.additionalEnumeration("ios_refusal"),
-            referenceReset: try fields.additionalEnumeration("ios_reference_reset")
-        )
     }
 
     private static func entry(from fields: Fields) throws -> TickLogEntry {
@@ -221,11 +220,6 @@ public enum TickLogJSONL {
                 throw FormatError(description: "Champ '\(name)' : valeur d'énumération inconnue '\(raw)'.")
             }
             return value
-        }
-
-        func additionalEnumeration<T: RawRepresentable>(_ name: String) throws -> T? where T.RawValue == String {
-            guard values[name] != nil, try !isNull(name) else { return nil }
-            return try enumeration(name) as T
         }
     }
 
@@ -347,4 +341,8 @@ public enum TickLogJSONL {
             return String(decoding: units[start..<index], as: UTF16.self)
         }
     }
+}
+
+private extension Double {
+    var finite: Double? { isFinite ? self : nil }
 }

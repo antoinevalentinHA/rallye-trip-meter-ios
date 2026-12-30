@@ -125,6 +125,17 @@ def jitter(scenario, ticks, sigma, speed, seed, period=1000):
         scenario.wait(period)
 
 
+def wander(scenario, ticks, sigma, speed, seed, memory=0.9):
+    """Marche aléatoire bornée : erreur corrélée, d'écart type `sigma`."""
+    rng = random.Random(seed)
+    east, north = rng.gauss(0, sigma), rng.gauss(0, sigma)
+    step = sigma * math.sqrt(1 - memory ** 2)
+    for _ in range(ticks):
+        scenario.fix(east, north, round(rng.uniform(5, 15), 3), speed(rng))
+        scenario.wait()
+        east, north = memory * east + rng.gauss(0, step), memory * north + rng.gauss(0, step)
+
+
 def battery():
     """T1 à T10 et M4 de la spécification Android du 2026-06-15."""
     for sigma in (3, 8):
@@ -142,6 +153,11 @@ def battery():
         s.command("SESSION")
         jitter(s, 600, sigma, lambda rng: round(rng.uniform(0.5, 1.5), 3), 200 + sigma)
         yield s
+    s = Scenario("t02_vitesses_parasites_derive8",
+                 "T2 - arrêt, dérive corrélée de 8 m, vitesses parasites de 0,5 à 1,5 m/s")
+    s.command("SESSION")
+    wander(s, 600, 8, lambda rng: round(rng.uniform(0.5, 1.5), 3), 220)
+    yield s
 
     s = Scenario("t03_excursion_retour", "T3 - excursion de 10 m puis retour")
     s.command("SESSION")
@@ -174,13 +190,14 @@ def battery():
         here = s.drive(here, 20, 3.0)
     yield s
 
-    s = Scenario("t06_premier_fix_degrade", "T6 - premier fix à 40 m d'erreur, précision 50 m")
-    s.command("SESSION")
-    for error, acc in ((40, 50.0), (32, 38.0), (20, 24.0), (9, 12.0), (3, 6.0)):
-        s.fix(error, 0, acc, 0.0); s.wait()
-    for _ in range(60):
-        s.fix(0, 0, 5.0, 0.0); s.wait()
-    yield s
+    for suffix, speed, detail in (("", 0.0, "vitesse 0"), ("_vitesse", 0.6, "vitesse parasite de 0,6 m/s")):
+        s = Scenario(f"t06_premier_fix_degrade{suffix}", f"T6 - premier fix à 40 m d'erreur, précision 50 m, {detail}")
+        s.command("SESSION")
+        for error, acc in ((40, 50.0), (32, 38.0), (20, 24.0), (9, 12.0), (3, 6.0)):
+            s.fix(error, 0, acc, speed); s.wait()
+        for _ in range(60):
+            s.fix(0, 0, 5.0, speed); s.wait()
+        yield s
 
     for name, gap, distance, purpose in (
             ("t07a_trou_120s", 120_000, 500, "T7a - trou de 120 s puis fix à 500 m"),
@@ -200,7 +217,8 @@ def battery():
         here = s.drive((0, 0), 30, 15.0) if state == "mouvement" else (0.0, 0.0)
         speed = 15.0 if state == "mouvement" else 0.0
         for offset in (1000, 1000, 2000, 5000):
-            s.fix(here[0], here[1], speed=speed, ts=s.now - offset, lag=offset + 120); s.wait(200)
+            # Position périmée : là où se trouvait le véhicule à cette date.
+            s.fix(here[0], here[1] - speed * offset / 1000, speed=speed, ts=s.now - offset, lag=offset + 120); s.wait(200)
         s.fix(here[0], here[1] + speed, speed=speed, ts=s.now); s.lines.append(s.lines[-1]); s.wait()
         s.drive((here[0], here[1] + speed), 20, speed) if speed else [s.fix(0, 0) or s.wait() for _ in range(20)]
         yield s
@@ -332,6 +350,36 @@ def behaviours():
     yield s
 
 
+def application():
+    """Règles propres à l'application iOS, que les autres scénarios n'exercent pas."""
+    s = Scenario("horloge_decalee", "Positions datées 60 s avant l'heure du téléphone")
+    s.command("SESSION")
+    here = (0.0, 0.0)
+    for _ in range(120):
+        here = (here[0], here[1] + 20)
+        s.fix(*here, speed=20.0, lag=60_120); s.wait()
+    yield s
+
+    s = Scenario("depart_lance_avec_cache", "START en roulant, dernière position connue rejouée")
+    for _ in range(3):
+        s.command("SESSION")
+        s.fix(0, -61.25, speed=25.0, ts=s.now - 2450, lag=2570); s.wait(500)
+        here = s.drive((0, 0), 30, 25.0)
+        s.command("STOP")
+    yield s
+
+    s = Scenario("remise_a_zero_au_depart", "Compteurs remis à zéro avant la confirmation du départ")
+    s.command("SESSION")
+    here = (0.0, 0.0)
+    for reset in ("RESET_PARTIAL", "RESET_TOTAL", "RESET_PARTIAL"):
+        for _ in range(30):
+            s.fix(*here); s.wait()
+        here = s.drive(here, 6, 12.5)
+        s.command(reset, "PLUS_10")
+        here = s.drive(here, 30, 12.5)
+    yield s
+
+
 def fuzz():
     """Entrées arbitraires : aucune supposition sur ce qui est « réaliste »."""
     commands = ["MINUS_100", "MINUS_10", "PLUS_10", "PLUS_100", "RESET_PARTIAL", "SESSION", "SESSION",
@@ -422,7 +470,7 @@ def main():
     for stale in directory.glob("*.tsv"):
         stale.unlink()
     count = events = 0
-    for family in (corpus, battery, behaviours, fuzz, endurance):
+    for family in (corpus, battery, behaviours, application, fuzz, endurance):
         for scenario in family():
             scenario.write()
             count += 1

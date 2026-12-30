@@ -14,11 +14,12 @@ struct PersistenceTests {
     func runningIsRestoredPaused() {
         let bench = Bench(restoring: .init(totalDistanceMeters: 900, partialDistanceMeters: 40, sessionState: .running))
         #expect(bench.runtime.state.sessionState == .paused)
-        #expect(bench.runtime.restoredInterruptedSession)
+        #expect(bench.runtime.readout.incident == .interruptedSession)
         #expect((bench.total, bench.partial) == (900, 40))
         #expect(bench.store.saved.last?.sessionState == .paused)
         #expect(bench.runtime.needsAcquisition)
         bench.drive(seconds: 30)
+        #expect(bench.signal == .ok(accuracyMeters: 5)) // le statut GPS vit dès la restauration
         #expect(bench.total == 900)
         bench.runtime.perform(.sessionAction)
         bench.drive(seconds: 31)
@@ -29,8 +30,45 @@ struct PersistenceTests {
     func otherStatesAreRestoredAsIs(session: SessionState) {
         let bench = Bench(restoring: .init(totalDistanceMeters: 900, partialDistanceMeters: 40, sessionState: session))
         #expect(bench.runtime.state.sessionState == session)
-        #expect(!bench.runtime.restoredInterruptedSession)
+        #expect(bench.runtime.readout.incident == nil)
         #expect(bench.runtime.needsAcquisition == (session == .paused))
+    }
+
+    @Test("L'interruption reste signalée d'un lancement à l'autre, jusqu'à ce que l'utilisateur reprenne la main", arguments: [
+        TripCommand.sessionAction, .stop, .newRun,
+    ])
+    func incidentSurvivesRelaunch(command: TripCommand) {
+        let first = Bench(restoring: .init(totalDistanceMeters: 900, partialDistanceMeters: 40, sessionState: .running))
+        first.runtime.perform(.adjustPartialPlus10) // une correction ne vaut pas reprise
+        let second = Bench(restoring: first.store.saved.last)
+        #expect(second.runtime.readout.incident == .interruptedSession)
+        second.runtime.perform(command)
+        #expect(second.runtime.readout.incident == nil)
+        #expect(second.store.saved.last?.incident == nil)
+    }
+
+    @Test("V-4 : quitter l'écran écrit l'état en mémoire")
+    func flushSaves() {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 12)
+        #expect(bench.store.saved.last!.totalDistanceMeters != bench.total)
+        bench.runtime.flush()
+        #expect(bench.store.saved.last!.totalDistanceMeters == bench.total)
+    }
+
+    @Test("TC-23 : une écriture périodique ratée est retentée, même véhicule arrêté")
+    func periodicSaveIsRetried() {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 20)
+        bench.store.failure = DiskFull()
+        bench.drive(seconds: 10)
+        #expect(bench.runtime.readout.hasPersistenceFailure)
+        bench.store.failure = nil
+        bench.stand(seconds: 6)
+        #expect(!bench.runtime.readout.hasPersistenceFailure)
+        #expect(bench.store.saved.last!.totalDistanceMeters == bench.total)
     }
 
     @Test("I-20, TC-04, TC-23 : toute commande est écrite aussitôt", arguments: TripControllerTests.everyCommand)
@@ -39,14 +77,16 @@ struct PersistenceTests {
         let writes = bench.store.saved.count
         bench.runtime.perform(command)
         #expect(bench.store.saved.count == writes + 1)
-        #expect(bench.store.saved.last == TripStateSnapshot(bench.runtime.state))
+        #expect(bench.store.saved.last == TripStateSnapshot(
+            totalDistanceMeters: bench.total, partialDistanceMeters: bench.partial,
+            sessionState: bench.runtime.state.sessionState
+        ))
     }
 
     @Test("TC-23 : une coupure ne perd jamais plus de 5 s de distance, et l'écriture reste espacée")
     func accumulationIsSavedPeriodically() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 20)
         let writes = bench.store.saved.count
         for _ in 0..<100 {
@@ -59,8 +99,7 @@ struct PersistenceTests {
     @Test("TC-22 : un échec d'écriture est signalé et ne modifie pas la mesure")
     func saveFailureNeverRollsBack() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 20)
         bench.store.failure = DiskFull()
         bench.runtime.perform(.adjustPartialPlus100)
@@ -94,17 +133,29 @@ struct PersistenceTests {
         #expect(try calibration.load()?.perMille == 1_013)
     }
 
-    @Test("Fichier corrompu : signalé, mis de côté, jamais écrasé", arguments: ["", "{", "{\"version\":1}", "\u{0}\u{1}"])
+    @Test("Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé", arguments: [
+        "", "{", "{\"version\":1}", "\u{0}\u{1}",
+        "{\"version\":99,\"value\":{\"totalDistanceMeters\":1,\"partialDistanceMeters\":1,\"sessionState\":\"Paused\"}}",
+    ])
     func corruptedFileIsKeptAside(content: String) throws {
         let url = try temporaryDirectory().appendingPathComponent("state.json")
-        try Data(content.utf8).write(to: url)
-        let runtime = TripRuntime(store: JSONFileStore<TripStateSnapshot>(url: url), clock: ScriptedClock())
-        #expect(runtime.readout.hasPersistenceFailure)
-        #expect(runtime.state.sessionState == .stopped)
-        runtime.perform(.adjustPartialPlus10)
-        #expect(!runtime.readout.hasPersistenceFailure)
+        func launch() -> TripRuntime {
+            TripRuntime(store: JSONFileStore<TripStateSnapshot>(url: url), clock: ScriptedClock())
+        }
+        for copy in ["unreadable", "unreadable-2"] {
+            try Data(content.utf8).write(to: url)
+            #expect(launch().readout.incident == .unreadableState)
+            let runtime = launch()
+            #expect(runtime.readout.incident == .unreadableState)
+            #expect(runtime.state == TripState())
+            runtime.flush() // passage en arrière-plan
+            #expect(!runtime.readout.hasPersistenceFailure)
+            #expect(try Data(contentsOf: url.appendingPathExtension(copy)) == Data(content.utf8))
+            #expect(launch().readout.incident == .unreadableState)
+            runtime.perform(.sessionAction)
+            #expect(runtime.readout.incident == nil)
+        }
         #expect(try Data(contentsOf: url.appendingPathExtension("unreadable")) == Data(content.utf8))
-        #expect(try JSONFileStore<TripStateSnapshot>(url: url).load()?.partialDistanceMeters == 10)
     }
 }
 
@@ -135,16 +186,14 @@ struct DisplayTests {
         #expect(display(speed: value).speedText == text)
     }
 
-    @Test("TD-08, TD-10 : chaque état GPS a un texte distinct, sans dépendre d'une couleur")
-    func signalTexts() {
-        let signals: [GpsSignal] = [
-            .unknown, .searching, .ok(accuracyMeters: 5), .degraded(accuracyMeters: 22),
-            .invalid(accuracyMeters: 80), .lost,
-        ]
-        let texts = signals.map { display(signal: $0).signalText }
-        #expect(Set(texts).count == signals.count)
-        #expect(display(signal: .degraded(accuracyMeters: 22)).accuracyText?.contains("22") == true)
-        #expect(display(signal: .lost).accuracyText == nil)
+    @Test("TD-08, TD-10 : chaque état GPS a le texte du contrat, et sa précision", arguments: [
+        (GpsSignal.unknown, "GPS ?", nil as String?), (.searching, "GPS RECHERCHE", nil), (.lost, "GPS PERDU", nil),
+        (.ok(accuracyMeters: 4.4), "GPS OK", "±4 m"), (.degraded(accuracyMeters: 22), "GPS DÉGRADÉ", "±22 m"),
+        (.invalid(accuracyMeters: 80.6), "GPS INVALIDE", "±81 m"), (.invalid(accuracyMeters: nil), "GPS INVALIDE", nil),
+    ])
+    func signalTexts(signal: GpsSignal, text: String, accuracy: String?) {
+        #expect(display(signal: signal).signalText == text)
+        #expect(display(signal: signal).accuracyText == accuracy)
     }
 
     @Test("Une distance figée faute de GPS est annoncée comme non mesurée", arguments: SessionState.allCases)
@@ -157,11 +206,12 @@ struct DisplayTests {
         }
     }
 
-    @Test("TD-14 : commande de session textuelle", arguments: [
-        (SessionState.stopped, "START"), (.running, "PAUSE"), (.paused, "REPRISE"),
+    @Test("TD-14 : état et commande de session textuels", arguments: [
+        (SessionState.stopped, "ARRÊTÉ", "START"), (.running, "ACTIF", "PAUSE"), (.paused, "PAUSE", "REPRISE"),
     ])
-    func sessionAction(session: SessionState, text: String) {
-        #expect(display(session: session).sessionActionText == text)
+    func sessionAction(session: SessionState, status: String, action: String) {
+        #expect(display(session: session).sessionText == status)
+        #expect(display(session: session).sessionActionText == action)
     }
 
     @Test("Écritures décimales : arrondi exact de la valeur décimale la plus courte", arguments: [

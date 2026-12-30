@@ -48,36 +48,38 @@ MUTANTS = [
     ("Doublon non reconnu", "Measure/MeasurementPipeline.swift", "if sample == filterState.anchor {", "if false {"),
     ("DE-18 coordonnées", ADMISSION, "              isValidCoordinate(latitude: latitude, longitude: longitude)\n", "              true\n"),
     ("LE-06 vitesse fabriquée", ADMISSION, "speedMetersPerSecond: hasSpeed ? speed : nil", "speedMetersPerSecond: hasSpeed ? speed : 0"),
-    ("DE §7.2 position périmée", ADMISSION, "abs(wallMillis - fix.timestampMillis) <= policy.maxLocationAgeMillis", "true"),
+    ("DE §7.2 position périmée", ADMISSION, "if abs(wallMillis + offsetMillis - timestamp) <= maxAgeMillis {", "if true {"),
     ("DE-06 précision", ADMISSION, "guard fix.horizontalAccuracy <= policy.maxAccuracyDegradedMeters else", "guard fix.horizontalAccuracy <= 1_000 else"),
     ("DE-06 seuil", POLICY, "maxAccuracyDegradedMeters = 30.0", "maxAccuracyDegradedMeters = 31.0"),
-    ("DE-17 temps non monotone admis", ADMISSION, "guard last > wallMillis + clockToleranceMillis else", "guard true else"),
-    ("LE-15 recul d'horloge", ADMISSION, "guard last > wallMillis + clockToleranceMillis else", "guard false else"),
+    ("DE-17 temps non monotone admis", ADMISSION, "guard last > sourceNow + clockToleranceMillis else", "guard true else"),
+    ("LE-15 recul d'horloge", ADMISSION, "guard last > sourceNow + clockToleranceMillis else", "guard false else"),
     ("LE-11 trou temporel", ADMISSION, "reset = .timeGap", "reset = nil"),
-    ("DE-05 référence prise sur refus", ADMISSION, "        if sample == lastAdmitted { return .duplicate(sample) }\n", "        if sample == lastAdmitted { return .duplicate(sample) }\n        defer { lastAdmitted = sample }\n"),
-    ("Relecture recomptée à l'arrêt", ADMISSION, "        if sample == lastAdmitted { return .duplicate(sample) }\n", ""),
+    ("DE-05 référence prise sur refus", ADMISSION, "        guard fix.horizontalAccuracy <= policy", "        defer { lastAdmitted = sample }\n        guard fix.horizontalAccuracy <= policy"),
+    ("Relecture recomptée à l'arrêt", ADMISSION, "        if sample == lastAdmitted { return Decision(.duplicate, sample: sample) }\n", ""),
     ("LE-09 perte jamais signalée", MONITOR, "hasReportedLoss = true\n        return true", "return false"),
     ("LE §7 seuil de perte", POLICY, "gpsLostAfterMillis: Int64 = 10_000", "gpsLostAfterMillis: Int64 = 12_000"),
-    ("Statut OK après refus", MONITOR, "if let refused, !isLost(refused, now) {", "if let refused, now - refused.atMillis <= policy.speedTimeoutMillis {"),
+    ("Statut OK après refus", MONITOR, "if let refused, !isLost(refused, now), !isRecent(admitted, now) {", "if let refused, admitted == nil, !isLost(refused, now) {"),
     ("Statut dégradé masqué", MONITOR, "accuracy <= policy.maxAccuracyOkMeters", "accuracy <= policy.maxAccuracyDegradedMeters"),
-    ("Vitesse périmée affichée", MONITOR, "now - admitted.atMillis <= policy.speedTimeoutMillis,", "now >= admitted.atMillis,"),
+    ("Vitesse périmée affichée", MONITOR, "guard isRecent(admitted, now), let speed", "guard let speed"),
     ("DE-24 plancher de vitesse", MONITOR, "return speed < policy.stationarySpeedMetersPerSecond ? 0.0 : speed", "return speed"),
     ("I-12 pause rattrapée", RUNTIME, "resetReference(previous == .stopped ? .sessionStart : .resume)", "if previous == .stopped { resetReference(.sessionStart) }"),
     ("TC-16 arrêt rattrapé", RUNTIME, "resetReference(previous == .stopped ? .sessionStart : .resume)", "if previous == .paused { resetReference(.resume) }"),
     ("DE-11 perte rattrapée", RUNTIME, "if monitor.pollLoss(atMillis: now) { resetReference(.gpsLost) }\n\n", "_ = monitor.pollLoss(atMillis: now)\n\n"),
-    ("LE-11 trou rattrapé", RUNTIME, "if let reset { resetReference(reset) }", ""),
-    ("TC-16 nouveau parcours", RUNTIME, "} else if command == .newRun {\n            resetReference(.newRun)\n        }", "}"),
-    ("Gel de 8 s après un trou", POLICY, "var restartsMachine: Bool { self == .sessionStart || self == .resume }", "var restartsMachine: Bool { true }"),
-    ("TC-14 mesure en pause", RUNTIME, "guard state.sessionState == .running else { return }\n        let outcome", "guard needsAcquisition else { return }\n        let outcome"),
+    ("LE-11 trou rattrapé", RUNTIME, "            if let reset = decision.reset { resetReference(reset) }\n", ""),
+    ("TC-16 nouveau parcours", RUNTIME, "        case .newRun: resetReference(.newRun)\n", ""),
+    ("Gel de 8 s après un trou ou une reprise", POLICY, "var restartsMachine: Bool { self == .sessionStart }", "var restartsMachine: Bool { true }"),
+    ("Nouvelle session déjà en mouvement", POLICY, "var restartsMachine: Bool { self == .sessionStart }", "var restartsMachine: Bool { false }"),
+    ("TC-14 mesure en pause", RUNTIME, "guard state.sessionState == .running else { return }\n        let previousTotal", "guard needsAcquisition else { return }\n        let previousTotal"),
     ("I-17 restauration active", RUNTIME, "state.sessionState = .paused\n", ""),
-    ("TC-04 commande non sauvegardée", RUNTIME, "            resetReference(.newRun)\n        }\n        persist()", "            resetReference(.newRun)\n        }"),
-    ("TC-23 accumulation non sauvegardée", RUNTIME, "if throttle.shouldSave(TripStateSnapshot(state), atMillis: clock.monotonicMillis) { persist() }", ""),
+    ("TC-04 commande non sauvegardée", RUNTIME, "incident = nil }\n        persist()", "incident = nil }"),
+    ("TC-23 accumulation non sauvegardée", RUNTIME, "if throttle.shouldSave(snapshot, atMillis: clock.monotonicMillis) { persist() }", ""),
     ("TC-23 sauvegarde trop espacée", "Persistence/ValueStore.swift", "defaultIntervalMillis: Int64 = 5_000", "defaultIntervalMillis: Int64 = 15_000"),
     ("Échec de sauvegarde caché", RUNTIME, "// L'état mémoire reste la source de vérité (TC-22) ; l'échec est affiché.\n            hasPersistenceFailure = true", ""),
     ("TD-12 vitesse en pause", RUNTIME, "state.sessionState == .running\n                ? monitor.speedMetersPerSecond(atMillis: now) : 0.0", "monitor.speedMetersPerSecond(atMillis: now)"),
     ("LE-16 acquisition à l'arrêt", RUNTIME, "public var needsAcquisition: Bool { state.sessionState != .stopped }", "public var needsAcquisition: Bool { true }"),
-    ("Observabilité : motif de refus perdu", RUNTIME, "TickLogAnnotations(refusal: refusal, referenceReset: unreportedReset)", "TickLogAnnotations(refusal: nil, referenceReset: unreportedReset)"),
-    ("Observabilité : rupture de référence perdue", RUNTIME, "TickLogAnnotations(refusal: refusal, referenceReset: unreportedReset)", "TickLogAnnotations(refusal: refusal, referenceReset: nil)"),
+    ("Observabilité : motif de refus perdu", RUNTIME, "TickLogAnnotations(admission: decision.outcome, unmeasured: fix)", "TickLogAnnotations(unmeasured: fix)"),
+    ("Observabilité : position refusée non consignée", RUNTIME, "TickLogAnnotations(admission: decision.outcome, unmeasured: fix)", "TickLogAnnotations(admission: decision.outcome)"),
+    ("Observabilité : rupture de référence perdue", RUNTIME, "note.referenceReset = unreportedReset", "note.referenceReset = nil"),
     ("Observabilité : silence GPS non consigné", RUNTIME, "if silence >= policy.silentTickAfterMillis, sinceLastTick >= 900 {", "if false {"),
     ("I-07 partiel remis à zéro touche le total", CONTROLLER, "case .resetPartial: next.partialDistanceMeters = 0.0", "case .resetPartial: next.partialDistanceMeters = 0.0; next.totalDistanceMeters = 0.0"),
     ("I-08 correction du total", CONTROLLER, "case .adjustPartialPlus10: next.partialDistanceMeters = corrected(state, by: 10.0)", "case .adjustPartialPlus10: next.partialDistanceMeters = corrected(state, by: 10.0); next.totalDistanceMeters += 10"),
@@ -91,11 +93,47 @@ MUTANTS = [
     ("Affichage : vitesse inconnue présentée comme nulle", "Display/TripDisplay.swift", 'else { return "—" }', 'else { return "0 km/h" }'),
     ("JSONL I5 non fini", "Diagnostics/TickLogJSONL.swift", "if let value, !value.isFinite {", "if let value, value.isNaN, !value.isNaN {"),
     ("Interdiction ferme : dossier de travail publié", "Diagnostics/SessionTraceArchive.swift", "files(in: publishedDirectory, withExtension: Self.traceExtension)", "files(in: workDirectory, withExtension: Self.logExtension)"),
-    ("Sauvegarde corrompue écrasée", "Persistence/ValueStore.swift", "try? FileManager.default.moveItem(at: url, to: aside)", ""),
+    ("Sauvegarde corrompue écrasée", "Persistence/ValueStore.swift", "do { _ = try load() } catch { try setAside() }", ""),
+    ("Copie illisible précédente effacée", "Persistence/ValueStore.swift", ".first { !FileManager.default.fileExists(atPath: $0.path) }", ".first.map { try? FileManager.default.removeItem(at: $0); return $0 }"),
+    ("Version de sauvegarde inconnue devinée", "Persistence/ValueStore.swift", "guard envelope.version == Envelope.currentVersion else", "guard true else"),
+    ("Échec de sauvegarde jamais retenté", "Persistence/ValueStore.swift", "        lastAttemptAtMillis = now\n        return true", "        lastAttemptAtMillis = now\n        lastSaved = snapshot\n        return true"),
     ("Sauvegarde négative acceptée", "Persistence/ValueStore.swift", "guard value.isFinite, value >= 0 else", "guard value.isFinite else"),
+    ("A-9 cadence de mesure", POLICY, "samplingIntervalMillis: Int64 = 900", "samplingIntervalMillis: Int64 = 0"),
+    ("A-9 une position sur deux perdue", POLICY, "samplingIntervalMillis: Int64 = 900", "samplingIntervalMillis: Int64 = 1_001"),
+    ("DE §7.2 seuil de péremption", POLICY, "maxLocationAgeMillis: Int64 = 5_000", "maxLocationAgeMillis: Int64 = 6_000"),
+    ("LE-11 seuil de trou", POLICY, "discontinuityGapMillis: Int64 = 10_000", "discontinuityGapMillis: Int64 = 12_000"),
+    ("DE-15 seuil « GPS OK »", POLICY, "maxAccuracyOkMeters = 15.0", "maxAccuracyOkMeters = 16.0"),
+    ("Vitesse affichée trop longtemps", POLICY, "speedTimeoutMillis: Int64 = 3_000", "speedTimeoutMillis: Int64 = 4_000"),
+    ("Absence de vitesse non signalée", POLICY, "speedlessDegradedAfterMillis: Int64 = 5_000", "speedlessDegradedAfterMillis: Int64 = .max"),
+    ("TC-15 position d'avant le départ", ADMISSION, "sourceNow - fix.timestampMillis <= elapsedMeasuring(monotonicMillis) else", "true else"),
+    ("Décalage d'horloge jamais appris", ADMISSION, "offsetMillis = timestamp - wallMillis", "offsetMillis = 0"),
+    ("Décalage appris d'un lot en retard", ADMISSION, "abs(advance - elapsed) <= Self.steadinessMillis", "true"),
+    ("Décalage appris d'une position en cache", ADMISSION, "seen.timestampMillis > flow.last.timestampMillis\n            && ", ""),
+    ("Refus isolé affiché INVALIDE", MONITOR, "!isLost(refused, now), !isRecent(admitted, now) {", "!isLost(refused, now) {"),
+    ("Refus effaçant le dernier statut", MONITOR, "        refused = nil\n        hasReportedLoss = false", "        hasReportedLoss = false"),
+    ("Remise à zéro au départ : partiel recompté", RUNTIME, "        case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation\n", ""),
+    ("Remise à zéro au départ : total recompté", RUNTIME, "        case .resetTotal: beforeReset.total = distanceAwaitingConfirmation\n", ""),
+    ("Remise à zéro au départ : dérive retirée", RUNTIME, "        beforeReset = (0.0, 0.0)\n    }\n\n    /// Relecture", "    }\n\n    /// Relecture"),
+    ("Incident effacé par une correction", RUNTIME, "if [.sessionAction, .stop, .newRun].contains(command) { incident = nil }", "incident = nil"),
+    ("Incident jamais effacé", RUNTIME, "if [.sessionAction, .stop, .newRun].contains(command) { incident = nil }", ""),
+    ("Incident perdu au second lancement", RUNTIME, "            incident = snapshot.incident\n", ""),
+    ("Sauvegarde illisible tue", RUNTIME, "incident = .unreadableState", ""),
+    ("Passage en arrière-plan non sauvegardé", RUNTIME, "public func flush() {\n        persist()", "public func flush() {"),
+    ("Relecture non journalisée", RUNTIME, "log(sample, filterState.anchor, false", "guard false else { return }\n        log(sample, filterState.anchor, false"),
+    ("Journal interrompu tu", "Diagnostics/FileSessionRecorder.swift", "            self.handle = nil\n            isInterrupted = true", "            self.handle = nil"),
+    ("GPX non dérivé à l'arrêt", "Diagnostics/SessionTraceArchive.swift", "if let gpx = GpxWriter.gpx(from: document.entries, trackName: name) {", "if let gpx = GpxWriter.gpx(from: [], trackName: name) {"),
+    ("Journal précédent écrasé", "Diagnostics/SessionTraceArchive.swift", "                return FileManager.default.fileExists(atPath: url.path)", "                return false"),
 ]
 
 BENCH_SUITES = {"ConformanceTests", "CorpusTests"}
+
+
+def run_tests(directory):
+    output = subprocess.run(
+        ["swift", "test", "--package-path", str(directory / "Packages/TripMeterCore")],
+        capture_output=True, text=True, timeout=600,
+    )
+    return output.returncode, output.stdout + output.stderr
 
 
 def run_mutant(directory, mutant):
@@ -106,11 +144,7 @@ def run_mutant(directory, mutant):
         return rule, "INVALIDE", f"{source.count(original)} occurrences du texte visé"
     path.write_text(source.replace(original, replacement), encoding="utf-8")
     try:
-        output = subprocess.run(
-            ["swift", "test", "--package-path", str(directory / "Packages/TripMeterCore")],
-            capture_output=True, text=True, timeout=600,
-        )
-        text = output.stdout + output.stderr
+        code, text = run_tests(directory)
     finally:
         path.write_text(source, encoding="utf-8")
     if "Test run with" not in text and "Test run started" not in text:
@@ -118,7 +152,7 @@ def run_mutant(directory, mutant):
         return rule, "INVALIDE", errors[0] if errors else "compilation impossible"
     failed = set(re.findall(r"Suite (\w+) failed", text))
     if not failed:
-        return rule, "SURVIT" if output.returncode == 0 else "TUÉ (arrêt brutal)", ""
+        return rule, "SURVIT" if code == 0 else "TUÉ (arrêt brutal)", ""
     by = [label for label, hit in (("contrats", failed - BENCH_SUITES), ("banc", failed & BENCH_SUITES)) if hit]
     return rule, "TUÉ", " et ".join(by)
 
@@ -139,6 +173,10 @@ def main():
             shutil.copytree(ROOT, copy, ignore=ignore)
             shutil.rmtree(copy / "Packages/TripMeterCore/.build", ignore_errors=True)
             copies.put(copy)
+        # Des tests déjà rouges « tueraient » n'importe quel mutant.
+        code, text = run_tests(copy)
+        if code != 0:
+            sys.exit("Les tests échouent sans aucune mutation :\n" + text[-2000:])
 
         def work(mutant):
             copy = copies.get()

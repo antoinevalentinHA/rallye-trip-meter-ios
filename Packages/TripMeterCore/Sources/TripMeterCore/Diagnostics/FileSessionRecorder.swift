@@ -6,7 +6,7 @@ import Foundation
 /// Écrit le journal JSONL de la session en cours, par lots.
 ///
 /// À la première erreur d'entrée-sortie, il se neutralise : la mesure continue sans
-/// journal, comme `FileTickLogSink.kt`.
+/// journal, comme `FileTickLogSink.kt`, mais l'interruption est signalée à l'écran.
 public final class FileSessionRecorder: SessionRecorder {
     static let entriesPerFlush = 30
 
@@ -15,6 +15,7 @@ public final class FileSessionRecorder: SessionRecorder {
     private let device: String
     private var handle: FileHandle?
     private var pending: [String] = []
+    public private(set) var isInterrupted = false
 
     public init(archive: SessionTraceArchive, commitHash: String, device: String) {
         self.archive = archive
@@ -24,11 +25,13 @@ public final class FileSessionRecorder: SessionRecorder {
 
     public func begin(startedAtMillis: Int64) {
         guard handle == nil else { return }
+        isInterrupted = true
         guard let url = try? archive.newLogURL(startedAtMillis: startedAtMillis),
               FileManager.default.createFile(atPath: url.path, contents: nil),
               let opened = try? FileHandle(forWritingTo: url)
         else { return }
         handle = opened
+        isInterrupted = false
         let meta = TickLogMeta(commitHash: commitHash, device: device, startedAtMillis: startedAtMillis)
         pending = [TickLogJSONL.encode(meta: meta)]
         flush()
@@ -49,6 +52,7 @@ public final class FileSessionRecorder: SessionRecorder {
         } catch {
             try? handle.close()
             self.handle = nil
+            isInterrupted = true
         }
     }
 
@@ -56,5 +60,6 @@ public final class FileSessionRecorder: SessionRecorder {
         flush()
         try? handle?.close()
         handle = nil
+        isInterrupted = false
     }
 }

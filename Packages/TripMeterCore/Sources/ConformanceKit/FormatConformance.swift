@@ -13,6 +13,8 @@ public struct FormatComparison: Sendable {
     public init(root: URL) throws {
         try compareNumbers(root)
         try compareLogs(root)
+        if comparedValues < 3_020 { divergences.append("\(comparedValues) nombres sur 3 020 attendus") }
+        if comparedLogs < 12 { divergences.append("\(comparedLogs) journaux sur 12 attendus") }
     }
 
     private mutating func compareNumbers(_ root: URL) throws {

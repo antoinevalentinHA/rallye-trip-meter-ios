@@ -8,6 +8,8 @@ public protocol SessionRecorder: AnyObject {
     func record(_ entry: TickLogEntry, annotations: TickLogAnnotations)
     func flush()
     func finish()
+    /// Vrai si le journal de la session en cours a cessé d'être écrit.
+    var isInterrupted: Bool { get }
 }
 
 /// Ce que l'écran a le droit d'affirmer à un instant donné.
@@ -18,8 +20,10 @@ public struct TripReadout: Equatable, Sendable {
     /// `nil` : vitesse inconnue ou périmée. 0 hors session active (TD-12).
     public var speedMetersPerSecond: Double?
     public var signal: GpsSignal
-    /// La dernière sauvegarde a échoué, ou la précédente était illisible.
+    /// La dernière sauvegarde a échoué.
     public var hasPersistenceFailure: Bool
+    public var incident: RestorationIncident?
+    public var isLogInterrupted: Bool
 
     public init(
         sessionState: SessionState = .stopped,
@@ -27,7 +31,9 @@ public struct TripReadout: Equatable, Sendable {
         partialDistanceMeters: Double = 0.0,
         speedMetersPerSecond: Double? = 0.0,
         signal: GpsSignal = .unknown,
-        hasPersistenceFailure: Bool = false
+        hasPersistenceFailure: Bool = false,
+        incident: RestorationIncident? = nil,
+        isLogInterrupted: Bool = false
     ) {
         self.sessionState = sessionState
         self.totalDistanceMeters = totalDistanceMeters
@@ -35,6 +41,8 @@ public struct TripReadout: Equatable, Sendable {
         self.speedMetersPerSecond = speedMetersPerSecond
         self.signal = signal
         self.hasPersistenceFailure = hasPersistenceFailure
+        self.incident = incident
+        self.isLogInterrupted = isLogInterrupted
     }
 }
 
@@ -48,11 +56,9 @@ public struct TripReadout: Equatable, Sendable {
 /// d'exécution (le `MainActor` dans l'application).
 public final class TripRuntime {
     public private(set) var state: TripState
-    /// Vrai si une session active a été restaurée en pause (I-17).
-    public private(set) var restoredInterruptedSession = false
 
-    private let pipeline: MeasurementPipeline
-    private let policy: AcquisitionPolicy
+    private let pipeline = MeasurementPipeline()
+    private let policy = AcquisitionPolicy()
     private let store: any ValueStore<TripStateSnapshot>
     private let recorder: (any SessionRecorder)?
     private let clock: any RuntimeClock
@@ -61,26 +67,27 @@ public final class TripRuntime {
     public private(set) var filterState = FilterState()
     private var admission: SampleAdmission
     private var monitor: SignalMonitor
-    private var throttle: PeriodicSaveThrottle
+    private var throttle = PeriodicSaveThrottle()
+    private var lastMeasured: LocationSample?
+    /// Distances déjà parcourues au moment d'une remise à zéro, alors que le départ
+    /// n'était pas encore confirmé. Le filtre les créditera d'un bloc : elles seront
+    /// retirées du compteur remis à zéro.
+    private var beforeReset = (partial: 0.0, total: 0.0)
     private var unreportedReset: ReferenceResetReason?
     private var lastTickAtMillis: Int64?
     private var hasPersistenceFailure = false
+    private var incident: RestorationIncident?
 
     public init(
         store: any ValueStore<TripStateSnapshot>,
         recorder: (any SessionRecorder)? = nil,
-        clock: any RuntimeClock = SystemClock(),
-        policy: AcquisitionPolicy = AcquisitionPolicy(),
-        tuning: FilterTuning = FilterTuning()
+        clock: any RuntimeClock = SystemClock()
     ) {
         self.store = store
         self.recorder = recorder
         self.clock = clock
-        self.policy = policy
-        pipeline = MeasurementPipeline(filter: GpsAccumulationFilter(tuning: tuning))
         admission = SampleAdmission(policy: policy)
         monitor = SignalMonitor(policy: policy)
-        throttle = PeriodicSaveThrottle()
         state = TripState()
         restore()
     }
@@ -97,7 +104,9 @@ public final class TripRuntime {
             speedMetersPerSecond: state.sessionState == .running
                 ? monitor.speedMetersPerSecond(atMillis: now) : 0.0,
             signal: monitor.signal(atMillis: now),
-            hasPersistenceFailure: hasPersistenceFailure
+            hasPersistenceFailure: hasPersistenceFailure,
+            incident: incident,
+            isLogInterrupted: recorder?.isInterrupted ?? false
         )
     }
 
@@ -106,18 +115,31 @@ public final class TripRuntime {
     public func perform(_ command: TripCommand) {
         let previousSession = state.sessionState
         state = TripController.apply(command, to: state)
-        if state.sessionState != previousSession {
-            sessionDidChange(from: previousSession)
-        } else if command == .newRun {
-            resetReference(.newRun)
+        switch command {
+        case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation
+        case .resetTotal: beforeReset.total = distanceAwaitingConfirmation
+        case .newRun: resetReference(.newRun)
+        default: break
         }
+        if state.sessionState != previousSession { sessionDidChange(from: previousSession) }
+        if [.sessionAction, .stop, .newRun].contains(command) { incident = nil }
         persist()
+    }
+
+    /// Distance entre le centre d'arrêt et la dernière position, tant que le filtre
+    /// hésite entre dérive et départ (I-CRÉDIT-DÉPART).
+    private var distanceAwaitingConfirmation: Double {
+        guard filterState.machineState == .stationary, filterState.movingStreak > 0,
+              let center = filterState.stationaryCenter, let lastMeasured
+        else { return 0.0 }
+        return Haversine.distanceMeters(from: center.point, to: lastMeasured.point)
     }
 
     private func sessionDidChange(from previous: SessionState) {
         switch state.sessionState {
         case .running:
             resetReference(previous == .stopped ? .sessionStart : .resume)
+            admission.beginMeasuring(atMonotonicMillis: clock.monotonicMillis)
             lastTickAtMillis = clock.monotonicMillis
             monitor.start()
             recorder?.begin(startedAtMillis: clock.wallMillis)
@@ -135,20 +157,31 @@ public final class TripRuntime {
     public func receive(_ fix: RawLocationFix) {
         guard needsAcquisition else { return }
         let now = clock.monotonicMillis
-        switch admission.evaluate(fix, wallMillis: clock.wallMillis) {
-        case .admitted(let sample, let reset):
+        let wall = clock.wallMillis
+        let decision = admission.evaluate(fix, wallMillis: wall, monotonicMillis: now)
+        var note = TickLogAnnotations(admission: decision.outcome, unmeasured: fix)
+        if fix.timestampMillis > 0 { note.ageMillis = wall - fix.timestampMillis }
+
+        switch decision.outcome {
+        case .measured, .betweenSamples:
             if monitor.pollLoss(atMillis: now) { resetReference(.gpsLost) }
-            if let reset { resetReference(reset) }
-            monitor.didAdmit(sample, atMillis: now)
-            measure(sample, refusal: nil)
-        case .duplicate(let sample):
-            logDuplicate(sample)
-        case .refused(let refusal):
-            if refusal == .accuracyTooPoor || refusal == .invalidCoordinates {
-                let accuracy = fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil
-                monitor.didRefuse(accuracyMeters: accuracy, atMillis: now)
-            }
-            measure(nil, refusal: refusal)
+            if let reset = decision.reset { resetReference(reset) }
+            if let sample = decision.sample { monitor.didAdmit(sample, atMillis: now) }
+        case .accuracyTooPoor, .invalidCoordinates:
+            let accuracy = fix.horizontalAccuracy
+            monitor.didRefuse(accuracyMeters: accuracy >= 0 && accuracy.isFinite ? accuracy : nil, atMillis: now)
+        case .duplicate, .staleLocation, .nonMonotonicTimestamp:
+            break
+        }
+        switch decision.outcome {
+        case .measured:
+            note.unmeasured = nil
+            measure(decision.sample, note)
+        case .duplicate:
+            note.unmeasured = nil
+            if let sample = decision.sample { logDuplicate(sample, note) }
+        default:
+            measure(nil, note)
         }
         persistPeriodically()
     }
@@ -162,14 +195,15 @@ public final class TripRuntime {
         let silence = monitor.millisSinceReception(atMillis: now) ?? .max
         let sinceLastTick = now - (lastTickAtMillis ?? 0)
         if silence >= policy.silentTickAfterMillis, sinceLastTick >= 900 {
-            measure(nil, refusal: nil)
+            measure(nil, TickLogAnnotations())
         }
         persistPeriodically()
     }
 
-    private func measure(_ sample: LocationSample?, refusal: AdmissionRefusal?) {
+    private func measure(_ sample: LocationSample?, _ note: TickLogAnnotations) {
         // En pause, la position ne sert qu'au statut GPS : ni ancre, ni journal.
         guard state.sessionState == .running else { return }
+        let previousTotal = state.totalDistanceMeters
         let outcome = pipeline.process(
             sample: sample,
             gpsStatus: monitor.signal(atMillis: clock.monotonicMillis).loggedStatus,
@@ -178,15 +212,27 @@ public final class TripRuntime {
         )
         state = outcome.state
         filterState = outcome.filterState
+        if let sample {
+            lastMeasured = sample
+            if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
+        }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,
-            outcome.deltaTotalMeters, refusal: refusal)
+            state.totalDistanceMeters - previousTotal, note)
+    }
+
+    /// Départ confirmé ou abandonné : retire du compteur remis à zéro ce qui avait été
+    /// parcouru avant la remise à zéro.
+    private func settleReset(credited: Double) {
+        state.partialDistanceMeters -= min(beforeReset.partial, credited)
+        state.totalDistanceMeters -= min(beforeReset.total, credited)
+        beforeReset = (0.0, 0.0)
     }
 
     /// Relecture d'une position déjà traitée : aucun effet sur le filtre, y compris à
     /// l'arrêt où l'ancre est le centre et non le dernier échantillon.
-    private func logDuplicate(_ sample: LocationSample) {
+    private func logDuplicate(_ sample: LocationSample, _ note: TickLogAnnotations) {
         guard state.sessionState == .running else { return }
-        log(sample, filterState.anchor, false, .ignoredDuplicate, 0.0, refusal: nil)
+        log(sample, filterState.anchor, false, .ignoredDuplicate, 0.0, note)
     }
 
     /// Rompt la continuité de mesure : la prochaine position admise ne servira que de
@@ -195,6 +241,8 @@ public final class TripRuntime {
         filterState = FilterState(
             machineState: reason.restartsMachine ? .stationary : filterState.machineState
         )
+        lastMeasured = nil
+        beforeReset = (0.0, 0.0)
         if state.sessionState == .running { unreportedReset = unreportedReset ?? reason }
     }
 
@@ -206,7 +254,7 @@ public final class TripRuntime {
         _ sampleIsNew: Bool?,
         _ verdict: SampleVerdict,
         _ delta: Double,
-        refusal: AdmissionRefusal?
+        _ note: TickLogAnnotations
     ) {
         lastTickAtMillis = clock.monotonicMillis
         let entry = TickLogEntry(
@@ -224,7 +272,9 @@ public final class TripRuntime {
             deltaTotalMeters: delta,
             totalMeters: state.totalDistanceMeters
         )
-        recorder?.record(entry, annotations: TickLogAnnotations(refusal: refusal, referenceReset: unreportedReset))
+        var note = note
+        note.referenceReset = unreportedReset
+        recorder?.record(entry, annotations: note)
         unreportedReset = nil
     }
 
@@ -244,22 +294,32 @@ public final class TripRuntime {
                 totalDistanceMeters: snapshot.totalDistanceMeters,
                 partialDistanceMeters: snapshot.partialDistanceMeters
             )
+            incident = snapshot.incident
         } catch {
-            hasPersistenceFailure = true
-            return
+            incident = .unreadableState
         }
         if state.sessionState == .running {
             // La mesure a été interrompue : l'afficher comme active serait mensonger.
             state.sessionState = .paused
-            restoredInterruptedSession = true
+            incident = .interruptedSession
             persist()
         }
         if needsAcquisition { monitor.start() }
     }
 
+    private var snapshot: TripStateSnapshot {
+        TripStateSnapshot(
+            totalDistanceMeters: state.totalDistanceMeters,
+            partialDistanceMeters: state.partialDistanceMeters,
+            sessionState: state.sessionState,
+            incident: incident
+        )
+    }
+
     private func persist() {
         do {
-            try store.save(TripStateSnapshot(state))
+            try store.save(snapshot)
+            throttle.didSave(snapshot)
             hasPersistenceFailure = false
         } catch {
             // L'état mémoire reste la source de vérité (TC-22) ; l'échec est affiché.
@@ -268,6 +328,6 @@ public final class TripRuntime {
     }
 
     private func persistPeriodically() {
-        if throttle.shouldSave(TripStateSnapshot(state), atMillis: clock.monotonicMillis) { persist() }
+        if throttle.shouldSave(snapshot, atMillis: clock.monotonicMillis) { persist() }
     }
 }

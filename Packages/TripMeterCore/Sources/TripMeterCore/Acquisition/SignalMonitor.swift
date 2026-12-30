@@ -9,7 +9,7 @@ public enum GpsSignal: Equatable, Sendable {
     case searching
     case ok(accuracyMeters: Double)
     case degraded(accuracyMeters: Double)
-    /// La dernière position reçue a été refusée : aucune distance n'est mesurée.
+    /// Les positions reçues sont refusées : aucune distance n'est mesurée.
     case invalid(accuracyMeters: Double?)
     /// Plus de position exploitable depuis `gpsLostAfterMillis`.
     case lost
@@ -37,6 +37,8 @@ struct SignalMonitor {
     private var admitted: Reception?
     private var refused: Reception?
     private var hasReportedLoss = false
+    /// Première des positions admises consécutives dépourvues de vitesse.
+    private var speedlessSinceMillis: Int64?
 
     init(policy: AcquisitionPolicy) {
         self.policy = policy
@@ -56,6 +58,7 @@ struct SignalMonitor {
             accuracyMeters: sample.accuracyMeters,
             speedMetersPerSecond: sample.speedMetersPerSecond
         )
+        speedlessSinceMillis = sample.speedMetersPerSecond == nil ? speedlessSinceMillis ?? now : nil
         refused = nil
         hasReportedLoss = false
     }
@@ -73,21 +76,22 @@ struct SignalMonitor {
 
     func signal(atMillis now: Int64) -> GpsSignal {
         guard isAcquiring else { return .unknown }
-        if let refused, !isLost(refused, now) {
+        // Une position refusée isolée, entre deux bonnes, n'interrompt pas la mesure.
+        if let refused, !isLost(refused, now), !isRecent(admitted, now) {
             return .invalid(accuracyMeters: refused.accuracyMeters)
         }
         guard let admitted else { return .searching }
         guard !isLost(admitted, now) else { return .lost }
         let accuracy = admitted.accuracyMeters ?? .infinity
-        return accuracy <= policy.maxAccuracyOkMeters
+        let isSpeedless = speedlessSinceMillis.map { now - $0 > policy.speedlessDegradedAfterMillis } ?? false
+        return accuracy <= policy.maxAccuracyOkMeters && !isSpeedless
             ? .ok(accuracyMeters: accuracy)
             : .degraded(accuracyMeters: accuracy)
     }
 
     /// Vitesse présentable : absente si périmée, nulle sous le plancher stationnaire.
     func speedMetersPerSecond(atMillis now: Int64) -> Double? {
-        guard let admitted, now - admitted.atMillis <= policy.speedTimeoutMillis,
-              let speed = admitted.speedMetersPerSecond
+        guard isRecent(admitted, now), let speed = admitted?.speedMetersPerSecond
         else { return nil }
         return speed < policy.stationarySpeedMetersPerSecond ? 0.0 : speed
     }
@@ -95,6 +99,10 @@ struct SignalMonitor {
     /// Âge de la dernière réception, admise ou non.
     func millisSinceReception(atMillis now: Int64) -> Int64? {
         [admitted, refused].compactMap { $0?.atMillis }.max().map { now - $0 }
+    }
+
+    private func isRecent(_ reception: Reception?, _ now: Int64) -> Bool {
+        reception.map { now - $0.atMillis <= policy.speedTimeoutMillis } ?? false
     }
 
     private func isLost(_ reception: Reception, _ now: Int64) -> Bool {

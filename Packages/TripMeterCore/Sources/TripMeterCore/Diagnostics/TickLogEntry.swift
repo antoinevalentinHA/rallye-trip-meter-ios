@@ -57,17 +57,29 @@ public struct TickLogEntry: Equatable, Sendable {
     }
 }
 
-/// Décisions propres à iOS, émises en clés additionnelles tolérées par le schéma 1
+/// Observations propres à iOS, émises en clés additionnelles tolérées par le schéma 1
 /// (contrat JSONL, règle C2) : toujours présentes, `null` quand sans objet.
 public struct TickLogAnnotations: Equatable, Sendable {
-    /// Motif pour lequel la couche d'acquisition a refusé l'échantillon du tick.
-    public var refusal: AdmissionRefusal?
+    /// Sort de la position reçue ; `nil` pour un tick sans position.
+    public var admission: AdmissionOutcome?
     /// Motif de la dernière rupture de référence appliquée avant ce tick.
     public var referenceReset: ReferenceResetReason?
+    /// Heure de l'iPhone à la réception, moins la date de la position.
+    public var ageMillis: Int64?
+    /// Position reçue mais non mesurée. Les champs communs restent alors `null` : une
+    /// trace GPX ne doit contenir que ce qui a servi à la mesure.
+    public var unmeasured: RawLocationFix?
 
-    public init(refusal: AdmissionRefusal? = nil, referenceReset: ReferenceResetReason? = nil) {
-        self.refusal = refusal
+    public init(
+        admission: AdmissionOutcome? = nil,
+        referenceReset: ReferenceResetReason? = nil,
+        ageMillis: Int64? = nil,
+        unmeasured: RawLocationFix? = nil
+    ) {
+        self.admission = admission
         self.referenceReset = referenceReset
+        self.ageMillis = ageMillis
+        self.unmeasured = unmeasured
     }
 }
 

@@ -35,11 +35,8 @@ do {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(text.utf8).write(to: url)
     }
-    print(text.split(separator: "\n").prefix(12).joined(separator: "\n"))
-    if !report.isConformant {
-        print(text.split(separator: "\n").suffix(40).joined(separator: "\n"))
-        exit(1)
-    }
+    print(text.components(separatedBy: "\n## 1.")[0])
+    if !report.isConformant { exit(1) }
 } catch {
     FileHandle.standardError.write(Data("Échec du banc : \(error)\n".utf8))
     exit(2)
@@ -50,7 +47,7 @@ func exportSamples(root: URL, to directory: URL) throws {
     let archive = SessionTraceArchive(workDirectory: work, publishedDirectory: directory)
     for name in ["m4_pause_en_mouvement", "corpus_real_marche_lente_20260615_ref_784m", "signal_intermittent"] {
         let scenario = try Scenario(contentsOf: root.appendingPathComponent("scenarios/\(name).tsv"))
-        RuntimeComparison.replay(scenario, recorder: FileSessionRecorder(
+        ApplicationReplay.record(scenario, with: FileSessionRecorder(
             archive: archive, commitHash: "conformance \"\(name)\"", device: "banc\tiOS é"
         ))
     }

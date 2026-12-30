@@ -11,8 +11,7 @@ struct ContinuityTests {
     @Test("M4, I-12, DE-09, DE-10, TC-14, TC-16 : la distance roulée en pause n'est jamais comptée")
     func pauseIsNeverCredited() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 60)
         let atPause = bench.total
         #expect(abs(atPause - 900) < 0.01)
@@ -30,8 +29,7 @@ struct ContinuityTests {
     @Test("M4 : même garantie si aucune position n'arrive pendant la pause")
     func silentPauseIsNeverCredited() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let atPause = bench.total
         bench.runtime.perform(.sessionAction)
@@ -45,8 +43,7 @@ struct ContinuityTests {
     @Test("TC-15, TC-16 : rien n'est compté entre STOP et START")
     func stopIsNeverCredited() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let atStop = bench.total
         bench.runtime.perform(.stop)
@@ -60,8 +57,7 @@ struct ContinuityTests {
     @Test("T7a, DE-11, DE-12, DE-13 : un trou de 120 s et 500 m ne crédite rien")
     func longGapIsNeverCredited() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let before = bench.total
         bench.tick(119)
@@ -78,8 +74,7 @@ struct ContinuityTests {
     @Test("T7b : un trou de 3 s plausible reste crédité")
     func shortGapIsCredited() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let before = bench.total
         bench.tick(2)
@@ -94,7 +89,7 @@ struct ContinuityTests {
         bench.runtime.perform(.sessionAction)
         bench.fix(speed: 0, age: 678_000) // cas réel du log Android « 784 m »
         #expect(bench.runtime.filterState.anchor == nil)
-        #expect(bench.recorder.ticks.last?.annotations.refusal == .staleLocation)
+        #expect(bench.lastTick.annotations.admission == .staleLocation)
         bench.north += 257
         bench.fix(speed: 0)
         bench.stand(seconds: 30)
@@ -105,8 +100,7 @@ struct ContinuityTests {
     func uninformativeSamplesLeaveFilterUntouched() {
         for speed in [0.0, 15.0] {
             let bench = Bench()
-            bench.runtime.perform(.sessionAction)
-            bench.fix(speed: 0)
+            bench.start()
             if speed > 0 { bench.drive(seconds: 20) } else { bench.stand(seconds: 5) }
             let memory = bench.runtime.filterState
             let total = bench.total
@@ -115,7 +109,7 @@ struct ContinuityTests {
             for age: Int64 in [1_100, 3_000, 60_000] {
                 bench.north += 1
                 bench.fix(speed: speed, age: age)
-                #expect(bench.recorder.ticks.last?.annotations.refusal != nil)
+                #expect(bench.lastTick.annotations.admission == (age > 5_000 ? .staleLocation : .nonMonotonicTimestamp))
             }
             #expect(bench.runtime.filterState == memory)
             #expect(bench.total == total)
@@ -125,8 +119,7 @@ struct ContinuityTests {
     @Test("DE-06 : dix secondes de positions imprécises ne créditent rien et n'ancrent rien")
     func inaccuratePositions() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let before = bench.total
         let anchor = bench.runtime.filterState.anchor
@@ -139,8 +132,7 @@ struct ContinuityTests {
     @Test("Un long passage imprécis rompt la référence : pas de ligne droite créditée au retour")
     func longInaccuratePassage() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let before = bench.total
         bench.drive(seconds: 20, accuracy: 65)
@@ -151,8 +143,7 @@ struct ContinuityTests {
     @Test("Un changement d'horloge en route ne fige pas le compteur et ne crédite pas de saut")
     func wallClockSetBackWhileDriving() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         let before = bench.total
         bench.clock.wallMillis -= 3_600_000
@@ -161,13 +152,15 @@ struct ContinuityTests {
         bench.clock.wallMillis += 7_200_000
         bench.drive(seconds: 30)
         #expect(abs(bench.total - before - 870) < 0.01)
+        bench.clock.wallMillis -= 30_000
+        bench.drive(seconds: 30)
+        #expect(abs(bench.total - before - 1_305) < 0.01)
     }
 
     @Test("TC-16 : nouveau parcours en roulant repart d'une référence neuve")
     func newRunRestartsReference() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         bench.runtime.perform(.newRun)
         #expect(bench.total == 0)
@@ -176,11 +169,121 @@ struct ContinuityTests {
         #expect(abs(bench.total - 150) < 0.01)
     }
 
+    @Test("D-02 : reprise en roulant, la mesure repart aussitôt, sans 8 s de confirmation")
+    func resumeWhileMoving() {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 30)
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 5)
+        bench.runtime.perform(.sessionAction)
+        let before = bench.total
+        bench.drive(seconds: 3)
+        #expect(abs(bench.total - before - 30) < 0.01)
+    }
+
+    @Test("Une nouvelle session repart à l'arrêt : le bruit d'un véhicule garé ne compte pas")
+    func newSessionStartsStationary() {
+        let bench = Bench()
+        var generator = SeededGenerator(7)
+        bench.start()
+        bench.drive(seconds: 30)
+        bench.runtime.perform(.stop)
+        let before = bench.total
+        bench.runtime.perform(.sessionAction)
+        let parked = bench.north
+        for _ in 0..<600 {
+            bench.tick()
+            bench.north = parked + .random(in: -3...3, using: &generator)
+            bench.fix(speed: 0.8, east: .random(in: -3...3, using: &generator)) // vitesse parasite
+        }
+        #expect(bench.total == before)
+    }
+
+    @Test("A-4, TC-15 : une position récente mais datée d'avant START ou REPRISE n'est pas une référence")
+    func recentCachedFix() {
+        let bench = Bench()
+        bench.runtime.perform(.sessionAction)
+        bench.north = -122.5
+        bench.fix(speed: 25, age: 4_900) // 4,9 s avant START, à 25 m/s
+        #expect(bench.lastTick.annotations.admission == .staleLocation)
+        bench.north = 0
+        bench.drive(seconds: 31, speed: 25)
+        #expect(abs(bench.total - 750) < 0.01)
+
+        bench.runtime.perform(.stop)
+        bench.drive(seconds: 4, speed: 25)
+        bench.runtime.perform(.sessionAction)
+        bench.north -= 100
+        bench.fix(speed: 25, age: 4_000)
+        bench.north += 100
+        bench.drive(seconds: 31, speed: 25)
+        #expect(abs(bench.total - 1_500) < 0.01)
+    }
+
+    @Test("A-9 : la distance ne dépend pas du nombre de positions livrées par seconde", arguments: [1, 2, 4, 10])
+    func deliveryRate(perSecond: Int) {
+        for speed in [2.0, 10.0 / 3.6, 14.0, 30.0] {
+            let bench = Bench()
+            bench.start()
+            for index in 1...(120 * perSecond) {
+                bench.clock.advance(byMillis: Int64(1_000 / perSecond))
+                if index.isMultiple(of: perSecond) { bench.runtime.heartbeat() }
+                bench.north += speed / Double(perSecond)
+                bench.fix(speed: speed)
+                #expect(bench.signal == .ok(accuracyMeters: 5))
+            }
+            #expect(abs(bench.total - 120 * speed) <= speed + 0.01, "\(speed) m/s : \(bench.total)")
+        }
+    }
+
+    @Test("A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS", arguments: [Int64(-60_000), -6_000, 6_000, 60_000])
+    func manualClock(offset: Int64) {
+        func drive(_ bench: Bench, seconds: Int) {
+            for _ in 0..<seconds {
+                bench.tick()
+                bench.north += 20
+                bench.fix(speed: 20, age: offset)
+            }
+        }
+        let bench = Bench()
+        bench.runtime.perform(.sessionAction)
+        drive(bench, seconds: 63)
+        #expect(abs(bench.total - 1_180) < 0.01) // trois secondes pour reconnaître le décalage
+        #expect(bench.signal == .ok(accuracyMeters: 5))
+
+        // Réglée en roulant, l'heure des positions ne bouge pas : rien n'est perdu.
+        let before = bench.total
+        bench.clock.wallMillis += 90_000 - offset
+        for _ in 0..<60 {
+            bench.tick()
+            bench.north += 20
+            bench.fix(speed: 20, age: 90_000)
+        }
+        #expect(abs(bench.total - before - 1_200) < 0.01)
+    }
+
+    @Test("D-04 : un lot livré en retard après une suspension n'est pas compté")
+    func lateBatch() {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 30)
+        let before = bench.total
+        bench.tick(60)
+        for second in 1...54 { // la 55e, vieille de 5 s, serait encore fraîche
+            bench.north += 15
+            bench.fix(age: Int64(60 - second) * 1_000)
+        }
+        #expect(bench.total == before)
+        bench.north += 90
+        bench.drive(seconds: 11)
+        #expect(abs(bench.total - before - 150) < 0.01)
+    }
+
     @Test("Le total seul remis à zéro ne perd aucun segment du partiel")
     func resetTotalKeepsReference() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         bench.runtime.perform(.resetTotal)
         bench.drive(seconds: 10)
@@ -191,8 +294,7 @@ struct ContinuityTests {
     @Test("Correction manuelle en roulant : la mesure continue sans perdre ni ajouter un segment")
     func correctionWhileDriving() {
         let bench = Bench()
-        bench.runtime.perform(.sessionAction)
-        bench.fix(speed: 0)
+        bench.start()
         bench.drive(seconds: 30)
         bench.runtime.perform(.adjustPartialMinus100)
         bench.drive(seconds: 10)
@@ -201,11 +303,81 @@ struct ContinuityTests {
     }
 }
 
+/// Remise à zéro pendant les 8 s où le filtre hésite entre dérive et départ. La distance
+/// déjà parcourue sera créditée d'un bloc : elle ne doit pas revenir dans le compteur que
+/// l'utilisateur vient de remettre à zéro (TripState §5.3).
+struct ResetDuringDepartureTests {
+    /// Arrêt au carrefour puis redémarrage, `seconds` secondes à 10 m/s.
+    func departing(seconds: Int) -> Bench {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 30)
+        bench.stand(seconds: 20)
+        #expect(abs(bench.total - 450) < 0.01)
+        bench.drive(seconds: seconds, speed: 10)
+        return bench
+    }
+
+    @Test("Partiel remis à zéro : il compte depuis la remise à zéro, le total compte tout", arguments: 1...12)
+    func partialReset(seconds: Int) {
+        let bench = departing(seconds: seconds)
+        bench.runtime.perform(.resetPartial)
+        #expect(bench.partial == 0)
+        bench.drive(seconds: 20, speed: 10)
+        // Sous 15 m, le filtre ne distingue pas encore un départ d'une dérive.
+        #expect(abs(bench.partial - 200) <= (seconds == 1 ? 10.01 : 0.01), "\(bench.partial)")
+        #expect(abs(bench.total - 450 - Double(seconds + 20) * 10) < 0.01)
+    }
+
+    @Test("Total remis à zéro : même règle, le partiel compte tout")
+    func totalReset() {
+        let bench = departing(seconds: 5)
+        bench.runtime.perform(.resetTotal)
+        bench.drive(seconds: 20, speed: 10)
+        #expect(abs(bench.total - 200) < 0.01)
+        #expect(abs(bench.partial - 700) < 0.01)
+        let sum = bench.recorder.ticks.suffix(20).reduce(0) { $0 + $1.entry.deltaTotalMeters }
+        #expect(abs(sum - bench.total) < 1e-9) // le journal dit ce que l'écran montre
+    }
+
+    @Test("La correction faite après la remise à zéro est conservée")
+    func resetThenCorrection() {
+        let bench = departing(seconds: 5)
+        bench.runtime.perform(.resetPartial)
+        bench.runtime.perform(.adjustPartialPlus100)
+        bench.runtime.perform(.adjustPartialMinus10)
+        bench.drive(seconds: 20, speed: 10)
+        #expect(abs(bench.partial - 290) < 0.01)
+    }
+
+    @Test("Fausse alerte puis vrai départ : rien n'est retiré à tort")
+    func abandonedDeparture() {
+        let bench = departing(seconds: 3)
+        bench.runtime.perform(.resetPartial)
+        bench.north -= 30 // retour au point d'arrêt
+        bench.stand(seconds: 3)
+        bench.drive(seconds: 20, speed: 10)
+        #expect(abs(bench.partial - 200) < 0.01)
+    }
+
+    @Test("La remise à zéro est oubliée après une pause")
+    func resetThenPause() {
+        let bench = departing(seconds: 5)
+        bench.runtime.perform(.resetPartial)
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 5, speed: 10)
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 21, speed: 10)
+        #expect(abs(bench.partial - 200) < 0.01)
+    }
+}
+
 /// Ce que l'écran a le droit d'affirmer (contrats LocationEngine §7, DistanceEngine §6).
 struct SignalTests {
     func started() -> Bench {
         let bench = Bench()
         bench.runtime.perform(.sessionAction)
+        bench.tick()
         return bench
     }
 
@@ -216,6 +388,12 @@ struct SignalTests {
         bench.fix()
         #expect(bench.runtime.readout.signal == .unknown)
         #expect(bench.recorder.ticks.isEmpty)
+        bench.start()
+        bench.drive(seconds: 5)
+        bench.runtime.perform(.stop)
+        #expect(!bench.runtime.needsAcquisition)
+        #expect(bench.signal == .unknown)
+        #expect(bench.runtime.readout.speedMetersPerSecond == 0)
     }
 
     @Test("Avant la première position : recherche, jamais « perdu »")
@@ -251,18 +429,69 @@ struct SignalTests {
         #expect(bench.runtime.readout.signal == .ok(accuracyMeters: 5))
     }
 
-    @Test("Après un refus, l'ancienne bonne précision ne réapparaît pas")
-    func refusalIsNotForgotten() {
+    @Test("Après un refus, l'ancienne bonne précision ne tient pas plus de 3 s", arguments: [80.0, -1])
+    func refusalIsNotForgotten(accuracy: Double) {
         let bench = started()
+        bench.tick()
         bench.fix(speed: 0)
         bench.tick()
-        bench.fix(accuracy: 80, speed: 0)
-        for _ in 0..<9 {
-            bench.tick()
-            #expect(bench.runtime.readout.signal == .invalid(accuracyMeters: 80))
-        }
+        bench.fix(accuracy: accuracy, speed: 0)
+        #expect(bench.lastTick.entry.gpsStatus == .fixed)
         bench.tick(2)
-        #expect(bench.runtime.readout.signal == .lost)
+        #expect(bench.signal == .ok(accuracyMeters: 5))
+        for _ in 0..<7 {
+            bench.tick()
+            #expect(bench.signal == .invalid(accuracyMeters: accuracy < 0 ? nil : accuracy))
+        }
+        bench.fix(accuracy: accuracy, speed: 0)
+        #expect(bench.lastTick.entry.gpsStatus == .searching)
+        bench.tick()
+        bench.tick(10)
+        #expect(bench.signal == .lost)
+    }
+
+    @Test("Une bonne position efface le refus précédent, même si le GPS se tait ensuite")
+    func admissionClearsRefusal() {
+        let bench = started()
+        bench.tick()
+        bench.fix(accuracy: 80, speed: 0)
+        #expect(bench.signal == .invalid(accuracyMeters: 80))
+        bench.tick()
+        bench.fix(speed: 0)
+        for _ in 0..<10 {
+            #expect(bench.signal == .ok(accuracyMeters: 5))
+            bench.tick()
+        }
+    }
+
+    @Test("Des positions imprécises entre de bonnes ne déclenchent pas d'alerte : la distance est mesurée")
+    func interleavedInaccurateFixes() {
+        let bench = started()
+        bench.tick()
+        bench.fix(speed: 0)
+        for _ in 0..<60 {
+            bench.drive(seconds: 1)
+            bench.clock.advance(byMillis: 300)
+            bench.fix(accuracy: 65)
+            #expect(bench.signal == .ok(accuracyMeters: 5))
+        }
+        #expect(abs(bench.total - 900) < 0.01)
+    }
+
+    @Test("Sans vitesse depuis plus de 5 s, le signal est dégradé : la distance est sous-comptée")
+    func speedlessSignal() {
+        let bench = started()
+        for _ in 0..<6 {
+            bench.tick()
+            bench.fix(speed: -1)
+            #expect(bench.signal == .ok(accuracyMeters: 5))
+        }
+        bench.tick()
+        bench.fix(speed: -1)
+        #expect(bench.signal == .degraded(accuracyMeters: 5))
+        bench.tick()
+        bench.fix(speed: 3)
+        #expect(bench.signal == .ok(accuracyMeters: 5))
     }
 
     @Test("DE-24, I-04, TD-22 : vitesse nulle sous 0,5 m/s, absente si inconnue ou périmée")

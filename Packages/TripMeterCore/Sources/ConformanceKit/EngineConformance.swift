@@ -11,11 +11,6 @@ public struct TraceRow: Sendable {
     public var partialMeters: Double
     public var deltaMeters: Double?
     public var verdict: String
-    public var machine: String
-    public var movingStreak: String
-    public var stationaryStreak: String
-    public var anchor: String
-    public var center: String
     /// Toutes les colonnes soumises à l'identité stricte, avec leur nom.
     public var exact: [String]
 
@@ -26,7 +21,7 @@ public struct TraceRow: Sendable {
         "empreinte cumulée",
     ]
 
-    var filterFields: [String] { [machine, movingStreak, stationaryStreak, anchor, center] }
+    public var anchor: String { exact[7] }
 }
 
 /// Trace de référence écrite par le moteur Android d'origine.
@@ -44,9 +39,7 @@ public struct GoldenTrace: Sendable {
                 let exact: [String] = [f[1]] + Array(f[5...12]) + Array(f[13...21])
                 return TraceRow(
                     event: event, totalMeters: total, partialMeters: partial, deltaMeters: Double(f[4]),
-                    verdict: f[5], machine: f[8], movingStreak: f[9], stationaryStreak: f[10],
-                    anchor: f[11], center: f[12],
-                    exact: exact
+                    verdict: f[5], exact: exact
                 )
             }
     }
@@ -96,9 +89,7 @@ public enum EngineReplay {
                 totalMeters: state.totalDistanceMeters,
                 partialMeters: state.partialDistanceMeters,
                 deltaMeters: outcome?.deltaTotalMeters,
-                verdict: verdict, machine: machine,
-                movingStreak: String(filter.movingStreak), stationaryStreak: String(filter.stationaryStreak),
-                anchor: anchor, center: center,
+                verdict: verdict,
                 exact: decisions + displayTexts(state, calibration) + [trail.text]
             )
         }
@@ -137,7 +128,8 @@ public struct EngineComparison: Sendable {
     public let events: Int
     public let comparedRows: Int
     public let verdicts: [String: Int]
-    public let androidTotalMeters: Double
+    /// Dernier total de la référence.
+    public let expectedTotalMeters: Double
     public let maxDeviationMeters: Double
     /// Plus grand écart rapporté à la tolérance du même événement ; doit rester ≤ 1.
     public let maxToleranceRatio: Double
@@ -147,7 +139,10 @@ public struct EngineComparison: Sendable {
     static let segmentTolerance = 0x1p-48
 
     public init(scenario: Scenario, golden: GoldenTrace) {
-        let rows = EngineReplay.run(scenario)
+        self.init(scenario: scenario, golden: golden, rows: EngineReplay.run(scenario))
+    }
+
+    init(scenario: Scenario, golden: GoldenTrace, rows: [TraceRow]) {
         var divergences: [String] = []
         var accepted = 0
         var distance = 0.0
@@ -196,7 +191,7 @@ public struct EngineComparison: Sendable {
         events = rows.count
         comparedRows = compared
         self.verdicts = verdicts
-        androidTotalMeters = golden.rows.last?.totalMeters ?? 0
+        expectedTotalMeters = golden.rows.last?.totalMeters ?? 0
         maxDeviationMeters = maxDeviation
         maxToleranceRatio = maxRatio
         self.divergences = divergences

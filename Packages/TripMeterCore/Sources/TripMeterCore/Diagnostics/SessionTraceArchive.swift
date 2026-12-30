@@ -11,7 +11,8 @@ import Foundation
 public struct SessionTraceArchive: Sendable {
     public struct TraceFile: Identifiable, Hashable, Sendable {
         public let url: URL
-        public let modifiedAt: Date
+        /// Début de la session, lu dans le nom du fichier ; à défaut, date du fichier.
+        public let startedAt: Date
         public var id: URL { url }
         public var displayName: String { url.lastPathComponent }
     }
@@ -22,6 +23,8 @@ public struct SessionTraceArchive: Sendable {
     private static let logExtension = "jsonl"
     private static let traceExtension = "gpx"
     private static let maxCollisionSuffix = 99
+    private static let namePrefix = "gpslog_"
+    private static let nameDateFormat = "yyyyMMdd_HHmmss"
 
     public init(workDirectory: URL, publishedDirectory: URL) {
         self.workDirectory = workDirectory
@@ -30,15 +33,31 @@ public struct SessionTraceArchive: Sendable {
 
     /// Emplacement libre `gpslog_yyyyMMdd_HHmmss[_n].jsonl` (heure locale), ou `nil`.
     func newLogURL(startedAtMillis: Int64, timeZone: TimeZone = .current) throws -> URL? {
-        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+        try Self.createDirectory(workDirectory)
+        let date = Date(timeIntervalSince1970: Double(startedAtMillis) / 1000.0)
+        let base = Self.namePrefix + Self.nameFormatter(timeZone).string(from: date)
+        let name = Self.freeName(base: base, in: [workDirectory, publishedDirectory])
+        return name.map { workDirectory.appendingPathComponent($0).appendingPathExtension(Self.logExtension) }
+    }
+
+    private static func nameFormatter(_ timeZone: TimeZone = .current) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyyMMdd_HHmmss"
-        let date = Date(timeIntervalSince1970: Double(startedAtMillis) / 1000.0)
-        let base = "gpslog_" + formatter.string(from: date)
-        let name = Self.freeName(base: base, in: [workDirectory, publishedDirectory])
-        return name.map { workDirectory.appendingPathComponent($0).appendingPathExtension(Self.logExtension) }
+        formatter.dateFormat = nameDateFormat
+        return formatter
+    }
+
+    /// Les trajets ne partent pas dans la sauvegarde iCloud : l'application promet à
+    /// l'utilisateur que sa position reste sur l'iPhone.
+    private static func createDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        #if canImport(Darwin)
+        var directory = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        #endif
     }
 
     private static func freeName(base: String, in directories: [URL]) -> String? {
@@ -72,7 +91,7 @@ public struct SessionTraceArchive: Sendable {
     }
 
     private func publish(_ log: URL) throws {
-        try FileManager.default.createDirectory(at: publishedDirectory, withIntermediateDirectories: true)
+        try Self.createDirectory(publishedDirectory)
         let base = log.deletingPathExtension().lastPathComponent
         guard let name = Self.freeName(base: base, in: [publishedDirectory]) else {
             throw CocoaError(.fileWriteFileExists)
@@ -90,7 +109,7 @@ public struct SessionTraceArchive: Sendable {
     /// Traces publiées, la plus récente d'abord.
     public func traces() -> [TraceFile] {
         files(in: publishedDirectory, withExtension: Self.traceExtension)
-            .sorted { ($0.modifiedAt, $0.displayName) > ($1.modifiedAt, $1.displayName) }
+            .sorted { ($0.startedAt, $0.displayName) > ($1.startedAt, $1.displayName) }
     }
 
     /// Fichiers à exporter : le GPX et, s'il existe encore, son journal JSONL.
@@ -109,11 +128,13 @@ public struct SessionTraceArchive: Sendable {
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
         )) ?? []
+        let formatter = Self.nameFormatter()
         return urls
             .filter { $0.pathExtension.lowercased() == pathExtension }
             .map { url in
-                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-                return TraceFile(url: url, modifiedAt: values?.contentModificationDate ?? .distantPast)
+                let digits = url.lastPathComponent.dropFirst(Self.namePrefix.count).prefix(Self.nameDateFormat.count)
+                let modifiedAt = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+                return TraceFile(url: url, startedAt: formatter.date(from: String(digits)) ?? modifiedAt ?? .distantPast)
             }
     }
 }

@@ -18,9 +18,10 @@ struct SampleAdmissionTests {
         )
     }
 
-    func evaluate(_ fix: RawLocationFix, wall: Int64 = epoch) -> SampleAdmission.Decision {
+    /// Décision pour une position isolée, reçue bien après le début de la mesure.
+    func outcome(_ fix: RawLocationFix, wall: Int64 = epoch) -> AdmissionOutcome {
         var admission = SampleAdmission()
-        return admission.evaluate(fix, wallMillis: wall)
+        return admission.evaluate(fix, wallMillis: wall, monotonicMillis: 0).outcome
     }
 
     @Test("DE-18 : coordonnées invalides refusées", arguments: [
@@ -28,13 +29,12 @@ struct SampleAdmissionTests {
     ])
     func invalidCoordinates(latitude: Double, longitude: Double) {
         let position = GeoPoint(latitude: latitude, longitude: longitude, timestampMillis: epoch)
-        #expect(evaluate(fix(position)) == .refused(.invalidCoordinates))
+        #expect(outcome(fix(position)) == .invalidCoordinates)
     }
 
-    @Test("Précision négative : Core Location déclare la position invalide")
-    func negativeAccuracyMeansInvalid() {
-        #expect(evaluate(fix(accuracy: -1)) == .refused(.invalidCoordinates))
-        #expect(evaluate(fix(accuracy: .nan)) == .refused(.invalidCoordinates))
+    @Test("Précision négative ou non finie : position invalide", arguments: [-1, .nan, .infinity])
+    func invalidAccuracy(accuracy: Double) {
+        #expect(outcome(fix(accuracy: accuracy)) == .invalidCoordinates)
     }
 
     @Test("LE-05, LE-06 : une vitesse invalide devient absente, jamais nulle", arguments: [
@@ -46,36 +46,44 @@ struct SampleAdmissionTests {
         #expect(fix(speed: 0, speedAccuracy: 0).sample?.speedMetersPerSecond == 0)
     }
 
-    @Test("DE §7.2, DE-25 : une position de plus de 5 s est refusée", arguments: [
+    @Test("DE §7.2, DE-25 : une position de plus de 5 s est refusée, avant même sa précision", arguments: [
         (Int64(5_000), true), (5_001, false), (-5_000, true), (-5_001, false), (678_000, false),
     ])
     func staleness(age: Int64, isAdmitted: Bool) {
-        let decision = evaluate(fix(age: age))
-        #expect((decision == .refused(.staleLocation)) == !isAdmitted)
+        #expect(outcome(fix(age: age)) == (isAdmitted ? .measured : .staleLocation))
+        #expect(outcome(fix(age: age, accuracy: 200)) == (isAdmitted ? .accuracyTooPoor : .staleLocation))
+    }
+
+    @Test("Une date absurde est refusée sans arrêter l'application", arguments: [Int64.min, -1, 0, .max])
+    func absurdTimestamps(timestamp: Int64) {
+        #expect(outcome(fix(point(at: timestamp))) == .staleLocation)
     }
 
     @Test("DE-06 : au-delà de 30 m d'incertitude, refus", arguments: [(30.0, true), (30.01, false), (1500, false)])
     func accuracyLimit(accuracy: Double, isAdmitted: Bool) {
-        #expect((evaluate(fix(accuracy: accuracy)) == .refused(.accuracyTooPoor)) == !isAdmitted)
+        #expect(outcome(fix(accuracy: accuracy)) == (isAdmitted ? .measured : .accuracyTooPoor))
     }
 
-    @Test("DE-17 : horodatage non monotone refusé ; relecture exacte ignorée")
+    @Test("DE-17 : horodatage non croissant refusé ; relecture exacte ignorée")
     func monotonicity() {
         var admission = SampleAdmission()
         let first = fix()
-        _ = admission.evaluate(first, wallMillis: epoch)
-        #expect(admission.evaluate(first, wallMillis: epoch + 500) == .duplicate(first.sample!))
-        #expect(admission.evaluate(fix(point(north: 4)), wallMillis: epoch + 500) == .refused(.nonMonotonicTimestamp))
-        #expect(admission.evaluate(fix(age: 1), wallMillis: epoch + 500) == .refused(.nonMonotonicTimestamp))
+        func next(_ fix: RawLocationFix) -> AdmissionOutcome {
+            admission.evaluate(fix, wallMillis: epoch + 500, monotonicMillis: 500).outcome
+        }
+        #expect(next(first) == .measured)
+        #expect(next(first) == .duplicate)
+        #expect(next(fix(point(north: 4))) == .nonMonotonicTimestamp)
+        #expect(next(fix(age: 1)) == .nonMonotonicTimestamp)
     }
 
-    @Test("DE-05, I-19 : une position refusée ne devient jamais la référence temporelle")
+    @Test("A-3 : une position refusée ne devient jamais la référence temporelle")
     func refusedFixLeavesNoTrace() {
         var admission = SampleAdmission()
-        _ = admission.evaluate(fix(), wallMillis: epoch)
-        _ = admission.evaluate(fix(point(at: epoch + 3_000), accuracy: 200), wallMillis: epoch + 3_000)
-        let next = fix(point(at: epoch + 2_000))
-        #expect(admission.evaluate(next, wallMillis: epoch + 3_000) == .admitted(next.sample!, reset: nil))
+        _ = admission.evaluate(fix(), wallMillis: epoch, monotonicMillis: 0)
+        _ = admission.evaluate(fix(point(at: epoch + 3_000), accuracy: 200), wallMillis: epoch + 3_000, monotonicMillis: 3_000)
+        let next = admission.evaluate(fix(point(at: epoch + 2_000)), wallMillis: epoch + 3_000, monotonicMillis: 3_000)
+        #expect(next.outcome == .measured && next.reset == nil)
     }
 
     @Test("LE-11 : plus de 10 s entre deux positions exploitables rompt la référence", arguments: [
@@ -83,17 +91,71 @@ struct SampleAdmissionTests {
     ])
     func timeGap(gap: Int64, reset: ReferenceResetReason?) {
         var admission = SampleAdmission()
-        _ = admission.evaluate(fix(), wallMillis: epoch)
-        let next = fix(point(at: epoch + gap))
-        #expect(admission.evaluate(next, wallMillis: epoch + gap) == .admitted(next.sample!, reset: reset))
+        _ = admission.evaluate(fix(), wallMillis: epoch, monotonicMillis: 0)
+        let next = admission.evaluate(fix(point(at: epoch + gap)), wallMillis: epoch + gap, monotonicMillis: gap)
+        #expect(next.outcome == .measured && next.reset == reset)
     }
 
-    @Test("LE-15 : un recul de l'horloge murale ne fige pas le compteur")
-    func clockSetBack() {
+    @Test("LE-15, A-5 : un recul de l'heure de l'iPhone ne fige pas le compteur", arguments: [Int64(3_000), 30_000, 3_600_000])
+    func clockSetBack(by offset: Int64) {
         var admission = SampleAdmission()
-        _ = admission.evaluate(fix(), wallMillis: epoch)
-        let hourEarlier = fix(point(at: epoch - 3_600_000))
-        #expect(admission.evaluate(hourEarlier, wallMillis: epoch - 3_600_000)
-            == .admitted(hourEarlier.sample!, reset: .clockChange))
+        _ = admission.evaluate(fix(), wallMillis: epoch, monotonicMillis: 0)
+        let wall = epoch - offset + 1_000
+        let next = admission.evaluate(fix(point(at: wall)), wallMillis: wall, monotonicMillis: 1_000)
+        #expect(next.outcome == .measured && next.reset == .clockChange)
+    }
+
+    @Test("A-9 : une position toutes les 900 ms au plus atteint le filtre ; les autres restent admises", arguments: [
+        (Int64(100), 9), (250, 4), (500, 2), (899, 2), (900, 1), (1_000, 1), (2_000, 1),
+    ])
+    func sampling(interval: Int64, oneIn stride: Int) {
+        var admission = SampleAdmission()
+        for index in 0..<40 {
+            let elapsed = Int64(index) * interval
+            let decision = admission.evaluate(
+                fix(point(at: epoch + elapsed)), wallMillis: epoch + elapsed, monotonicMillis: elapsed
+            )
+            #expect(decision.outcome == (index % stride == 0 ? .measured : .betweenSamples))
+            #expect(decision.sample != nil && decision.reset == nil)
+        }
+    }
+
+    @Test("A-4 : une position datée d'avant START ou REPRISE est refusée, même récente", arguments: [
+        (Int64(300), false), (4_900, false), (299, true), (0, true),
+    ])
+    func positionFromBeforeStart(age: Int64, isAdmitted: Bool) {
+        var admission = SampleAdmission()
+        admission.beginMeasuring(atMonotonicMillis: 10_000)
+        let decision = admission.evaluate(fix(age: age), wallMillis: epoch, monotonicMillis: 10_299)
+        #expect(decision.outcome == (isAdmitted ? .measured : .staleLocation))
+    }
+
+    @Test("A-5 : un flux vivant daté avec un décalage constant est reconnu en 3 s", arguments: [
+        Int64(-3_600_000), -6_000, 6_000, 60_000,
+    ])
+    func constantClockOffset(offset: Int64) {
+        var admission = SampleAdmission()
+        let outcomes = (0..<8).map { second in
+            let elapsed = Int64(second) * 1_000
+            return admission.evaluate(
+                fix(point(at: epoch + offset + elapsed)), wallMillis: epoch + elapsed, monotonicMillis: elapsed
+            ).outcome
+        }
+        #expect(outcomes == Array(repeating: .staleLocation, count: 3) + Array(repeating: .measured, count: 5))
+    }
+
+    @Test("A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant")
+    func staleFlowIsNotLive() {
+        var admission = SampleAdmission()
+        for second in 0..<60 { // toujours la même date
+            let elapsed = Int64(second) * 1_000
+            let cached = fix(point(north: Double(second), at: epoch - 60_000))
+            #expect(admission.evaluate(cached, wallMillis: epoch + elapsed, monotonicMillis: elapsed).outcome == .staleLocation)
+        }
+        for second in 0..<60 { // une minute de positions, livrée en 60 ms
+            let late = fix(point(at: epoch + Int64(second) * 1_000))
+            let now = Int64(120_000 + second)
+            #expect(admission.evaluate(late, wallMillis: epoch + now, monotonicMillis: now).outcome == .staleLocation)
+        }
     }
 }

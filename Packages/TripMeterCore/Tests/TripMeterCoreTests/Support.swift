@@ -57,6 +57,16 @@ final class Bench {
         ))
     }
 
+    /// START ou REPRISE, puis une première position à l'arrêt une seconde plus tard.
+    func start() {
+        runtime.perform(.sessionAction)
+        tick()
+        fix(speed: 0)
+    }
+
+    var signal: GpsSignal { runtime.readout.signal }
+    var lastTick: (entry: TickLogEntry, annotations: TickLogAnnotations) { recorder.ticks.last! }
+
     /// Une seconde passe ; le battement d'horloge a lieu.
     func tick(_ seconds: Int = 1) {
         for _ in 0..<seconds {
@@ -88,6 +98,12 @@ struct SeededGenerator: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
         z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
         return z ^ (z >> 31)
+    }
+
+    /// Loi normale centrée réduite (Box-Muller).
+    mutating func gaussian() -> Double {
+        let radius = (-2 * log(Double.random(in: 1e-12...1, using: &self))).squareRoot()
+        return radius * cos(2 * .pi * .random(in: 0..<1, using: &self))
     }
 }
 

@@ -12,3 +12,4 @@ xcuserdata/
 
 # Identité de signature locale
 /Config/Local.xcconfig
+__pycache__/

@@ -3,8 +3,8 @@
 //
 // Harnais de référence : exécute les classes Android d'origine, non modifiées, et
 // écrit ce qu'elles décident. Il n'est jamais versé dans le dépôt Android.
-// L'accès au champ privé `filterState` se fait par réflexion, précisément pour ne
-// rien changer aux sources observées.
+// L'accès aux champs privés se fait par réflexion, précisément pour ne rien changer aux
+// sources observées.
 
 import fr.arsenal.rallyetripmeter.domain.calibration.CalibrationCoefficient
 import fr.arsenal.rallyetripmeter.domain.diag.GpxTrackReader
@@ -13,11 +13,13 @@ import fr.arsenal.rallyetripmeter.domain.diag.TickLogEntry
 import fr.arsenal.rallyetripmeter.domain.diag.TickLogJsonl
 import fr.arsenal.rallyetripmeter.domain.diag.TickLogMeta
 import fr.arsenal.rallyetripmeter.domain.diag.TickLogSink
+import fr.arsenal.rallyetripmeter.domain.distance.HaversineDistanceEngine
 import fr.arsenal.rallyetripmeter.domain.geo.GeoPoint
 import fr.arsenal.rallyetripmeter.domain.geo.LocationSample
 import fr.arsenal.rallyetripmeter.domain.location.LocationEngine
 import fr.arsenal.rallyetripmeter.domain.model.GpsStatus
 import fr.arsenal.rallyetripmeter.domain.progress.FilterState
+import fr.arsenal.rallyetripmeter.domain.progress.MachineState
 import fr.arsenal.rallyetripmeter.runtime.TripRuntime
 import fr.arsenal.rallyetripmeter.runtime.TripRuntimeEvent
 import fr.arsenal.rallyetripmeter.ui.mapper.toTripDisplayState
@@ -77,11 +79,61 @@ private val COMMANDS = mapOf(
 private const val HEADER = "#event\tsession\ttotal\tpartial\tdelta\tverdict\tnew\tprev\tmachine" +
     "\tmoving\tstill\tanchor\tcenter\tdPartial\tdTotal\tdSpeed\tdAccuracy\tdGps\tdSession\tdAction\tdCal\ttrail"
 
-private fun trace(scenario: File, output: File) {
+/**
+ * Règles d'état que l'application iOS ajoute autour du filtre Android : ruptures de
+ * référence, et remise à zéro pendant la confirmation d'un départ (registre, D-13).
+ */
+private class IosRules(private val runtime: TripRuntime) {
+    private val filterField = TripRuntime::class.java.getDeclaredField("filterState").apply { isAccessible = true }
+    private val stateField = TripRuntime::class.java.getDeclaredField("state").apply { isAccessible = true }
+    private var lastMeasured: LocationSample? = null
+    private var partialBeforeReset = 0.0
+    private var totalBeforeReset = 0.0
+
+    private val filter get() = filterField.get(runtime) as FilterState
+
+    fun breakReference(reason: String) {
+        val machine = if (reason == "SESSION_START") MachineState.STATIONARY else filter.machineState
+        filterField.set(runtime, FilterState(machineState = machine))
+        lastMeasured = null
+        partialBeforeReset = 0.0
+        totalBeforeReset = 0.0
+    }
+
+    fun afterCommand(name: String) {
+        val center = filter.stationaryCenter
+        val last = lastMeasured
+        val pending = if (filter.machineState == MachineState.STATIONARY && filter.movingStreak > 0 &&
+            center != null && last != null
+        ) HaversineDistanceEngine().computeDistanceMeters(center.point, last.point) else 0.0
+        if (name == "RESET_PARTIAL") partialBeforeReset = pending
+        if (name == "RESET_TOTAL") totalBeforeReset = pending
+    }
+
+    /** Renvoie la distance réellement ajoutée au total. */
+    fun afterMeasure(sample: LocationSample, credited: Double): Double {
+        lastMeasured = sample
+        if (filter.movingStreak != 0) return credited
+        val (partial, total) = minOf(partialBeforeReset, credited) to minOf(totalBeforeReset, credited)
+        partialBeforeReset = 0.0
+        totalBeforeReset = 0.0
+        val state = runtime.state
+        stateField.set(runtime, state.copy(
+            partialDistanceMeters = state.partialDistanceMeters - partial,
+            totalDistanceMeters = state.totalDistanceMeters - total
+        ))
+        return credited - total
+    }
+}
+
+/** @param decisions sort de chaque événement selon oracle_application.py, ou `null` pour Android seul. */
+private fun trace(scenario: File, decisions: File?, output: File) {
+    val expected = decisions?.readLines()?.map { it.split('\t') }
     val engine = ScriptedLocationEngine()
     val sink = CapturingSink()
     val runtime = TripRuntime(locationEngine = engine, tickLogSink = sink, nowMillis = { 0L })
     val filterField = TripRuntime::class.java.getDeclaredField("filterState").apply { isAccessible = true }
+    val ios = IosRules(runtime)
     var calibration = CalibrationCoefficient.default()
     var stride = 1
     val trail = Fnv()
@@ -94,7 +146,12 @@ private fun trace(scenario: File, output: File) {
         events.forEachIndexed { index, line ->
             val f = line.split('\t')
             sink.last = null
-            when (f[0]) {
+            var delta: Double? = null
+            val (outcome, rupture) = expected?.get(index) ?: listOf("MEASURED", "-")
+            if (rupture != "-" && f[0] != "C") ios.breakReference(rupture)
+            if (expected != null && f[0] in listOf("S", "N") && outcome != "MEASURED") {
+                // L'application iOS ne transmet rien au filtre.
+            } else when (f[0]) {
                 "S" -> {
                     engine.sample = LocationSample(
                         point = GeoPoint(
@@ -107,13 +164,20 @@ private fun trace(scenario: File, output: File) {
                     )
                     engine.status = GpsStatus.valueOf(f[7])
                     runtime.onEvent(TripRuntimeEvent.ApplyLocationSample)
+                    delta = sink.last?.deltaTotalMeters
+                    if (expected != null) delta = ios.afterMeasure(engine.sample!!, delta!!)
                 }
                 "N" -> {
                     engine.sample = null
                     engine.status = GpsStatus.valueOf(f[2])
                     runtime.onEvent(TripRuntimeEvent.ApplyLocationSample)
+                    delta = sink.last?.deltaTotalMeters
                 }
-                "C" -> runtime.onEvent(COMMANDS.getValue(f[1]))
+                "C" -> {
+                    runtime.onEvent(COMMANDS.getValue(f[1]))
+                    if (rupture != "-") ios.breakReference(rupture)
+                    else if (expected != null) ios.afterCommand(f[1])
+                }
                 "K" -> calibration = calibration.adjustedBy(f[1].toInt())
                 else -> error("Opération inconnue : $line")
             }
@@ -132,15 +196,17 @@ private fun trace(scenario: File, output: File) {
             ).joinToString("|")
             trail.add(decision)
             if (index % stride == 0 || index == events.lastIndex) {
+                // Vitesse, précision et statut de l'application iOS viennent d'un autre suivi.
+                fun android(text: String?) = if (expected == null) text ?: "-" else "-"
                 out.write(listOf(
                     index, state.sessionState.name,
                     state.totalDistanceMeters, state.partialDistanceMeters,
-                    tick?.deltaTotalMeters ?: "-", tick?.verdict?.name ?: "-",
+                    delta ?: "-", tick?.verdict?.name ?: "-",
                     tick?.sampleIsNew ?: "-", tick?.previousTimestampMillis ?: "-",
                     filter.machineState.name, filter.movingStreak, filter.stationaryStreak,
                     fingerprint(filter.anchor), fingerprint(filter.stationaryCenter),
-                    display.partialDistanceText, display.totalDistanceText, display.speedText,
-                    display.gpsAccuracyText ?: "-", display.gpsStatusText, display.sessionStatusText,
+                    display.partialDistanceText, display.totalDistanceText, android(display.speedText),
+                    android(display.gpsAccuracyText), android(display.gpsStatusText), display.sessionStatusText,
                     display.sessionActionText,
                     if (display.isCalibrationActive) "CAL " + display.calibrationText else "-",
                     String.format(Locale.US, "%016x", trail.value)
@@ -219,7 +285,13 @@ fun main(args: Array<String>) {
         "trace" -> {
             val output = File(args[2]).apply { mkdirs() }
             for (file in File(args[1]).listFiles { f -> f.extension == "tsv" }!!.sortedBy { it.name }) {
-                trace(file, File(output, file.name))
+                trace(file, null, File(output, file.name))
+            }
+        }
+        "application" -> {
+            val output = File(args[3]).apply { mkdirs() }
+            for (decisions in File(args[2]).listFiles { f -> f.extension == "tsv" }!!.sortedBy { it.name }) {
+                trace(File(args[1], decisions.name), decisions, File(output, decisions.name))
             }
         }
         "numbers" -> numbers(File(args[1]), File(args[2]))
