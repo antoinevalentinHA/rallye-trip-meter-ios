@@ -3,6 +3,7 @@
 
 import SwiftUI
 import TripMeterCore
+import UIKit
 
 /// Écran principal. Tout tient sans défilement, dans les deux orientations.
 struct TripView: View {
@@ -114,7 +115,7 @@ struct TripView: View {
     // MARK: - Éléments
 
     private var options: some View {
-        OptionsMenu(isStopped: model.isStopped, model: model, sheet: $sheet).equatable()
+        OptionsMenu(isStopped: model.isStopped, model: model, sheet: $sheet)
     }
 
     @ViewBuilder
@@ -228,35 +229,81 @@ struct TripView: View {
     }
 }
 
-/// Ne dépend que de l'arrêt de la session : reconstruit à chaque rafraîchissement des
-/// compteurs, le menu ouvert perdrait le doigt de l'utilisateur en roulant.
-private struct OptionsMenu: View, Equatable {
+/// Menu UIKit. Celui de SwiftUI s'ouvre au doigt, mais iOS 18 ne le trouve pas quand
+/// l'accessibilité cherche ce qui se trouve sous un point : VoiceOver et les essais
+/// automatiques passaient à côté.
+///
+/// Le menu n'est remplacé que si la session s'arrête ou démarre : reconstruit à chaque
+/// rafraîchissement des compteurs, il se fermerait sous le doigt en roulant.
+private struct OptionsMenu: UIViewRepresentable {
     let isStopped: Bool
     let model: AppModel
     @Binding var sheet: TripView.Sheet?
 
-    nonisolated static func == (one: OptionsMenu, other: OptionsMenu) -> Bool { one.isStopped == other.isStopped }
+    final class Shown {
+        var isStopped: Bool?
+        var textSize: DynamicTypeSize?
+    }
 
-    var body: some View {
-        Menu {
-            Button("Terminer la session", role: .destructive) { model.prompt = .stop }
-                .disabled(isStopped)
-            Button("Réinitialiser total") { model.prompt = .resetTotal }
-            Button("Nouveau parcours") { model.prompt = .newRun }
-            Divider()
-            Button("Calibration") { sheet = .calibration }
-            Button("Traces") { sheet = .traces }
-                .disabled(!isStopped)
-        } label: {
-            Label("OPTIONS", systemImage: "ellipsis.circle")
-                .font(.subheadline.weight(.bold))
-                .lineLimit(1)
-                .fixedSize()
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
+    func makeCoordinator() -> Shown { Shown() }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.showsMenuAsPrimaryAction = true
+        button.preferredMenuElementOrder = .fixed
+        button.accessibilityIdentifier = "options"
+        button.accessibilityLabel = "Options"
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        let shown = context.coordinator
+        if shown.isStopped != isStopped {
+            shown.isStopped = isStopped
+            button.menu = menu
         }
-        .menuOrder(.fixed)
-        .accessibilityIdentifier("options")
+        let textSize = context.environment.dynamicTypeSize
+        if shown.textSize != textSize {
+            shown.textSize = textSize
+            button.configuration = configuration(for: textSize)
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView button: UIButton, context: Context) -> CGSize? {
+        CGSize(width: max(44, button.intrinsicContentSize.width), height: 44)
+    }
+
+    private func configuration(for textSize: DynamicTypeSize) -> UIButton.Configuration {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
+        let font = UIFontMetrics(forTextStyle: .subheadline)
+            .scaledFont(for: .systemFont(ofSize: 15, weight: .bold), compatibleWith: traits)
+        var configuration = UIButton.Configuration.plain()
+        configuration.attributedTitle = AttributedString("OPTIONS", attributes: AttributeContainer([.font: font]))
+        configuration.titleLineBreakMode = .byClipping
+        configuration.image = UIImage(systemName: "ellipsis.circle")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(font: font)
+        configuration.imagePadding = 6
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = UIColor(Palette.accent)
+        return configuration
+    }
+
+    private var menu: UIMenu {
+        let commands = [
+            UIAction(title: "Terminer la session", attributes: isStopped ? [.destructive, .disabled] : .destructive) { _ in
+                model.prompt = .stop
+            },
+            UIAction(title: "Réinitialiser total") { _ in model.prompt = .resetTotal },
+            UIAction(title: "Nouveau parcours") { _ in model.prompt = .newRun },
+        ]
+        let screens = [
+            UIAction(title: "Calibration") { _ in sheet = .calibration },
+            UIAction(title: "Traces", attributes: isStopped ? [] : .disabled) { _ in sheet = .traces },
+        ]
+        return UIMenu(children: [
+            UIMenu(options: .displayInline, children: commands),
+            UIMenu(options: .displayInline, children: screens),
+        ])
     }
 }
 
