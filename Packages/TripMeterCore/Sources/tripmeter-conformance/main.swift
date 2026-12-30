@@ -54,6 +54,6 @@ func exportSamples(root: URL, to directory: URL) throws {
             archive: archive, commitHash: "conformance \"\(name)\"", device: "banc\tiOS é"
         ))
     }
-    guard archive.publishFinishedLogs() == 0 else { throw ConformanceError(description: "Export incomplet") }
+    guard archive.publish(archive.pendingLogs()) == 0 else { throw ConformanceError(description: "Export incomplet") }
     try FileManager.default.removeItem(at: work)
 }

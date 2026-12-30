@@ -1,0 +1,47 @@
+name: Cœur et conformité
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coeur-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  conformite:
+    name: Tests et banc Android/iOS (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: |
+          swift --version
+          kotlinc -version
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Références recalculées depuis le dépôt Android
+        run: conformance/verifier_reference.sh
+      - name: Tests du cœur
+        run: swift test --package-path Packages/TripMeterCore
+      - name: Banc de conformité et export
+        run: >
+          swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance
+          --report reports/conformite-linux.md --export reports/export-ios
+      - name: Fichiers iOS relus par le code Android
+        run: java -jar conformance/.work/harness.jar accept reports/export-ios
+      - name: Résumé
+        if: ${{ !cancelled() }}
+        run: head -20 reports/conformite-linux.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: conformite-linux
+          path: reports/
+          if-no-files-found: ignore

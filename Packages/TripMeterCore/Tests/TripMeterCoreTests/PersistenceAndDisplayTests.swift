@@ -147,6 +147,16 @@ struct DisplayTests {
         #expect(display(signal: .lost).accuracyText == nil)
     }
 
+    @Test("Une distance figée faute de GPS est annoncée comme non mesurée", arguments: SessionState.allCases)
+    func suspendedMeasurement(session: SessionState) {
+        for signal: GpsSignal in [.unknown, .searching, .invalid(accuracyMeters: 80), .lost] {
+            #expect(display(signal: signal, session: session).isMeasurementSuspended == (session == .running))
+        }
+        for signal: GpsSignal in [.ok(accuracyMeters: 5), .degraded(accuracyMeters: 22)] {
+            #expect(!display(signal: signal, session: session).isMeasurementSuspended)
+        }
+    }
+
     @Test("TD-14 : commande de session textuelle", arguments: [
         (SessionState.stopped, "START"), (.running, "PAUSE"), (.paused, "REPRISE"),
     ])

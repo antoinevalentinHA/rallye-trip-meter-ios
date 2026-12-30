@@ -1,0 +1,73 @@
+name: Application iOS
+
+# Les minutes macOS sont décomptées dix fois sur un dépôt privé : ne tourne que si
+# l'application, le cœur ou cette chaîne changent.
+on:
+  pull_request:
+    paths: &chemins
+      - App/**
+      - Config/**
+      - Packages/**
+      - RallyeTripMeter.xcodeproj/**
+      - conformance/golden/**
+      - conformance/scenarios/**
+      - tools/simulateur.sh
+      - .github/workflows/ios.yml
+  push:
+    branches: [main]
+    paths: *chemins
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulateur:
+    name: Compilation, tests et captures (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler pour simulateur
+        run: tools/simulateur.sh compiler
+      - name: Tests du cœur, conformité et application sur iOS
+        id: unitaires
+        run: tools/simulateur.sh unitaires
+      - name: Parcours sur simulateur
+        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        run: tools/simulateur.sh interface
+      - name: Petit et grand iPhone
+        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        run: tools/simulateur.sh dispositions
+      - name: Extraire les captures
+        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        run: tools/simulateur.sh captures
+      - name: Compiler pour iPhone (Release, non signé)
+        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        run: tools/simulateur.sh compiler-iphone
+      - name: Banc de conformité sur la bibliothèque mathématique d'Apple
+        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        run: |
+          swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance \
+            --report reports/conformite-macos.md
+          head -20 reports/conformite-macos.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: qualification-ios
+          path: |
+            reports/
+            !reports/*.xcresult
+          if-no-files-found: ignore
+      - name: Résultats détaillés en cas d'échec
+        uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: xcresult
+          path: reports/*.xcresult
+          retention-days: 7
+          if-no-files-found: ignore

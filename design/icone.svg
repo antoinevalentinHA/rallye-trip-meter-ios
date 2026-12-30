@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 960" width="1024" height="1024">
+<title>Rallye Trip Meter</title>
+<rect width="960" height="960" fill="#FDF8F2"/>
+<g transform="translate(3 11)">
+<g fill="none" stroke="#000" stroke-width="6" stroke-linecap="round"><path d="M732.68,241.95 L766.88,214.26"/><path d="M221.32,241.95 L187.12,214.26"/><path d="M764.05,288.24 L802.44,266.74"/><path d="M189.95,288.24 L151.56,266.74"/><path d="M787.13,339.18 L828.61,324.49"/><path d="M166.87,339.18 L125.39,324.49"/><path d="M801.25,393.28 L844.61,385.83"/><path d="M152.75,393.28 L109.39,385.83"/><path d="M806.00,449.00 L850.00,449.00"/><path d="M148.00,449.00 L104.00,449.00"/><path d="M801.25,504.72 L844.61,512.17"/><path d="M152.75,504.72 L109.39,512.17"/><path d="M787.13,558.82 L828.61,573.51"/><path d="M166.87,558.82 L125.39,573.51"/><path d="M764.05,609.76 L802.44,631.26"/><path d="M189.95,609.76 L151.56,631.26"/><path d="M732.68,656.05 L766.88,683.74"/><path d="M221.32,656.05 L187.12,683.74"/></g>
+<circle cx="477" cy="469" r="287" fill="none" stroke="#000" stroke-width="6"/>
+<path d="M589.96,684.15 A243,243 0 1 1 616.03,668.30" fill="none" stroke="#000" stroke-width="43"/>
+<g><g transform="rotate(0 477 469)"><path d="M437,520 L455,704 Q455,712 448,714 L506,714 Q497,712 497,704 L517,520 Z"/></g><g transform="rotate(120 477 469)"><path d="M437,520 L455,704 Q455,712 448,714 L506,714 Q497,712 497,704 L517,520 Z"/></g><g transform="rotate(240 477 469)"><path d="M437,520 L455,704 Q455,712 448,714 L506,714 Q497,712 497,704 L517,520 Z"/></g></g>
+<circle cx="477" cy="469" r="71"/>
+<g fill="#FDF8F2"><circle cx="477" cy="469" r="55"/><g transform="rotate(0 477 469)"><circle cx="477" cy="561" r="21"/><circle cx="477" cy="625" r="15"/><circle cx="477" cy="684" r="9"/></g><g transform="rotate(120 477 469)"><circle cx="477" cy="561" r="21"/><circle cx="477" cy="625" r="15"/><circle cx="477" cy="684" r="9"/></g><g transform="rotate(240 477 469)"><circle cx="477" cy="561" r="21"/><circle cx="477" cy="625" r="15"/><circle cx="477" cy="684" r="9"/></g></g>
+<path d="M445,438 H509 M445,499 H509" stroke="#000" stroke-width="6" stroke-linecap="round"/>
+<defs><path id="top" d="M155.00,469.00 A322,322 0 0 1 799.00,469.00"/><path id="bottom" d="M93.00,469.00 A384,384 0 0 0 861.00,469.00"/></defs>
+<g font-family="Playfair Display" font-weight="700" text-anchor="middle" fill="#000">
+<text x="477" y="487" font-size="52" style="font-feature-settings:'lnum'">0.0</text>
+<text font-size="86" letter-spacing="22"><textPath href="#top" startOffset="50.8%">RALLYE</textPath></text>
+<text font-size="76" letter-spacing="17"><textPath href="#bottom" startOffset="50.5%">TRIP METER</textPath></text>
+</g></g></svg>

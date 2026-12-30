@@ -9,3 +9,6 @@ xcuserdata/
 # Copie de travail du dépôt Android de référence et sorties du harnais Kotlin
 /conformance/.work/
 /reports/
+
+# Identité de signature locale
+/Config/Local.xcconfig

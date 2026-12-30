@@ -11,15 +11,15 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 work="$here/../.work"
 source "$here/REFERENCE"
-rm -rf "$work/src" && mkdir -p "$work/src"
+rm -rf "${work:?}/src"
+mkdir -p "$work/src"
 
 if [[ $# -ge 1 ]]; then
     repository="$1"
 else
     repository="$work/android"
-    if [[ ! -d "$repository" ]]; then
-        git clone --quiet --filter=blob:none --no-checkout "$REPOSITORY" "$repository"
-    fi
+    git init --quiet "$repository"
+    git -C "$repository" fetch --quiet --depth 1 "$REPOSITORY" "$COMMIT"
 fi
 git -C "$repository" archive "$COMMIT" app/src/main/java | tar -x -C "$work/src"
 

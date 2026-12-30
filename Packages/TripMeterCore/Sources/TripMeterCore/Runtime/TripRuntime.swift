@@ -153,7 +153,7 @@ public final class TripRuntime {
         persistPeriodically()
     }
 
-    /// À appeler chaque seconde tant que `needsAcquisition` est vrai.
+    /// À appeler au moins chaque seconde tant que `needsAcquisition` est vrai.
     public func heartbeat() {
         guard needsAcquisition else { return }
         let now = clock.monotonicMillis

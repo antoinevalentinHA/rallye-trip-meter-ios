@@ -51,16 +51,22 @@ public struct SessionTraceArchive: Sendable {
         }
     }
 
-    /// Publie tous les journaux en attente. À n'appeler que session arrêtée.
+    /// Journaux non encore publiés. À relever à l'instant de l'arrêt : une session
+    /// démarrée ensuite ouvre son propre journal, qui ne doit pas être publié.
+    public func pendingLogs() -> [URL] {
+        files(in: workDirectory, withExtension: Self.logExtension).map(\.url)
+    }
+
+    /// Publie des journaux terminés.
     ///
     /// Rejouable : le GPX est écrit avant le déplacement du journal, si bien qu'une
     /// interruption laisse le journal en attente jusqu'à l'appel suivant.
     /// - Returns: le nombre de journaux restés en attente à cause d'une erreur.
     @discardableResult
-    public func publishFinishedLogs() -> Int {
+    public func publish(_ logs: [URL]) -> Int {
         var failures = 0
-        for log in files(in: workDirectory, withExtension: Self.logExtension) {
-            do { try publish(log.url) } catch { failures += 1 }
+        for log in logs where FileManager.default.fileExists(atPath: log.path) {
+            do { try publish(log) } catch { failures += 1 }
         }
         return failures
     }
@@ -85,6 +91,12 @@ public struct SessionTraceArchive: Sendable {
     public func traces() -> [TraceFile] {
         files(in: publishedDirectory, withExtension: Self.traceExtension)
             .sorted { ($0.modifiedAt, $0.displayName) > ($1.modifiedAt, $1.displayName) }
+    }
+
+    /// Fichiers à exporter : le GPX et, s'il existe encore, son journal JSONL.
+    public func files(of trace: TraceFile) -> [URL] {
+        let log = trace.url.deletingPathExtension().appendingPathExtension(Self.logExtension)
+        return FileManager.default.fileExists(atPath: log.path) ? [trace.url, log] : [trace.url]
     }
 
     /// Trace vide si le fichier est illisible : l'écran l'annonce comme inexploitable.

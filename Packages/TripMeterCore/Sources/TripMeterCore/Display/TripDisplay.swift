@@ -14,6 +14,9 @@ public struct TripDisplay: Equatable, Sendable {
     /// `CAL 1.015`, ou `nil` au coefficient neutre (TripDisplay §17).
     public var calibrationText: String?
 
+    /// Session active, mais aucune distance ne peut être mesurée en ce moment.
+    public var isMeasurementSuspended: Bool
+
     public init(_ readout: TripReadout, calibration: CalibrationCoefficient = .neutral) {
         partialText = Self.kilometers(readout.partialDistanceMeters, calibration)
         totalText = Self.kilometers(readout.totalDistanceMeters, calibration)
@@ -34,6 +37,10 @@ public struct TripDisplay: Equatable, Sendable {
         case .paused: (sessionText, sessionActionText) = ("PAUSE", "REPRISE")
         }
         calibrationText = calibration.isActive ? "CAL \(calibration.text)" : nil
+        switch readout.signal {
+        case .ok, .degraded: isMeasurementSuspended = false
+        case .unknown, .searching, .invalid, .lost: isMeasurementSuspended = readout.sessionState == .running
+        }
     }
 
     public static func kilometers(_ meters: Double, _ calibration: CalibrationCoefficient) -> String {

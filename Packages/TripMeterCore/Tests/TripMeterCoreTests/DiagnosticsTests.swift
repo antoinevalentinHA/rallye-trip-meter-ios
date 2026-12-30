@@ -152,7 +152,7 @@ struct TraceArchiveTests {
         runtime.perform(.sessionAction)
         #expect(archive.traces().isEmpty)
         runtime.perform(.stop)
-        #expect(archive.publishFinishedLogs() == 0)
+        #expect(archive.publish(archive.pendingLogs()) == 0)
         let trace = try #require(archive.traces().first)
         #expect(archive.track(of: trace).points.count == 40)
         #expect(archive.track(of: trace).durationMillis == 39_000)
@@ -160,7 +160,24 @@ struct TraceArchiveTests {
         let document = TickLogDocument(parsing: try String(contentsOf: log, encoding: .utf8))
         #expect(document.entries.count == 40)
         #expect(document.malformedLines.isEmpty)
+        #expect(archive.files(of: trace).map(\.pathExtension) == ["gpx", "jsonl"])
         #expect(try FileManager.default.contentsOfDirectory(atPath: archive.workDirectory.path).isEmpty)
+    }
+
+    @Test("Interdiction ferme : une session redémarrée pendant la publication n'est pas publiée")
+    func newSessionIsNotPublished() throws {
+        let archive = try archive()
+        let (runtime, clock) = bench(archive)
+        runtime.perform(.sessionAction)
+        drive(runtime, clock, seconds: 5)
+        runtime.perform(.stop)
+        let finished = archive.pendingLogs()
+        runtime.perform(.sessionAction)
+        drive(runtime, clock, seconds: 40)
+        #expect(archive.publish(finished) == 0)
+        #expect(archive.publish(finished) == 0) // déjà publié : sans effet
+        #expect(archive.traces().count == 1)
+        #expect(archive.pendingLogs().count == 1)
     }
 
     @Test("Un journal interrompu par la mort de l'application est publié plus tard, ligne coupée comprise")
@@ -176,7 +193,7 @@ struct TraceArchiveTests {
         try handle.seekToEnd()
         try handle.write(contentsOf: Data("{\"v\":1,\"type\":\"ti".utf8))
         try handle.close()
-        #expect(archive.publishFinishedLogs() == 0)
+        #expect(archive.publish(archive.pendingLogs()) == 0)
         let trace = try #require(archive.traces().first)
         #expect(archive.track(of: trace).points.count == 60)
     }
@@ -189,7 +206,7 @@ struct TraceArchiveTests {
             runtime.perform(.sessionAction)
             drive(runtime, clock, seconds: 5)
             runtime.perform(.stop)
-            archive.publishFinishedLogs()
+            archive.publish(archive.pendingLogs())
         }
         #expect(archive.traces().count == 3)
     }
@@ -201,7 +218,7 @@ struct TraceArchiveTests {
         runtime.perform(.sessionAction)
         for _ in 0..<5 { clock.advance(byMillis: 1000); runtime.heartbeat() }
         runtime.perform(.stop)
-        archive.publishFinishedLogs()
+        archive.publish(archive.pendingLogs())
         #expect(archive.traces().isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: archive.publishedDirectory.path).count == 1)
     }

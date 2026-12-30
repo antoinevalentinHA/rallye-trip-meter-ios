@@ -1,0 +1,25 @@
+// Réglages communs. Ne pas y inscrire d'identité de signature.
+//
+// Pour installer sur un iPhone, créer Config/Local.xcconfig (ignoré par Git) :
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     APP_BUNDLE_IDENTIFIER = fr.exemple.rallyetripmeter
+
+APP_BUNDLE_IDENTIFIER = fr.arsenal.rallyetripmeter
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+RTM_SOURCE_REVISION =
+
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+SDKROOT = iphoneos
+SWIFT_VERSION = 6.0
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_LANGUAGE = fr
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+CLANG_ENABLE_MODULES = YES
+CLANG_ENABLE_OBJC_ARC = YES
+GCC_NO_COMMON_BLOCKS = YES
+LOCALIZATION_PREFERS_STRING_CATALOGS = YES
+
+#include? "Local.xcconfig"

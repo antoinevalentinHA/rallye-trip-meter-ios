@@ -100,6 +100,7 @@ struct FilterContractTests {
         for second in 1...8 {
             memory = filter.apply(to: running, filterState: memory, sample: sample(second: Double(second), speed: 0)).nextState
             #expect(memory.machineState == (second < 8 ? .moving : .stationary))
+            #expect(memory.stationaryStreak == (second < 8 ? second : 0))
         }
     }
 
@@ -123,6 +124,25 @@ struct FilterContractTests {
         let anchor = sample(accuracy: accuracy)
         let next = sample(north: distance, second: 1, accuracy: accuracy, speed: speed)
         #expect(filter.apply(to: running, filterState: moving(anchor: anchor), sample: next).verdict == verdict)
+    }
+
+    @Test("DE-16 : sans vitesse, la pire des deux précisions fixe le plancher", arguments: [(12.0, 3.0), (3.0, 12.0)])
+    func noiseFloorUsesWorstAccuracy(previous: Double, current: Double) {
+        let memory = moving(anchor: sample(accuracy: previous))
+        for (distance, verdict) in [(11.9, SampleVerdict.rejectedNoise), (12.1, .acceptedSegment)] {
+            let next = sample(north: distance, second: 1, accuracy: current, speed: nil)
+            #expect(filter.apply(to: running, filterState: memory, sample: next).verdict == verdict)
+        }
+    }
+
+    @Test("Une relecture de l'ancre est ignorée sans toucher au filtre")
+    func duplicateOfAnchor() {
+        let outcome = MeasurementPipeline().process(
+            sample: sample(), gpsStatus: .fixed, state: running, filterState: moving()
+        )
+        #expect(outcome.verdict == .ignoredDuplicate)
+        #expect(outcome.sampleIsNew == false)
+        #expect(outcome.filterState == moving())
     }
 
     @Test("DE-07, DE-21 : au-delà de 200 km/h implicites le segment est rejeté", arguments: [
