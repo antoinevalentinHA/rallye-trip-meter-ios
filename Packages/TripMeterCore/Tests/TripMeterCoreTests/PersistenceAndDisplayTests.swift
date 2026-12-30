@@ -64,6 +64,7 @@ struct PersistenceTests {
         bench.drive(seconds: 20)
         bench.store.failure = DiskFull()
         bench.drive(seconds: 10)
+        bench.stand(seconds: 10) // la valeur finale a déjà été tentée, en vain
         #expect(bench.runtime.readout.hasPersistenceFailure)
         bench.store.failure = nil
         bench.stand(seconds: 6)

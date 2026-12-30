@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Antoine VALENTIN
-"""Produit les scénarios communs aux deux moteurs (conformance/scenarios/*.tsv).
+"""Produit les scénarios communs aux deux moteurs.
+
+    generate_scenarios.py <sortie>      (voir verifier_reference.sh)
 
 Déterministe : graines fixes, aucune horloge. Relancer le script ne doit rien changer.
 
@@ -17,6 +19,7 @@ Format, une opération par ligne, champs séparés par des tabulations, « - » 
 import json
 import math
 import random
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -72,12 +75,11 @@ class Scenario:
             self.wait(period)
         return east, north
 
-    def write(self):
+    def write(self, directory):
         header = [f"# {self.purpose}"]
         if self.stride > 1:
             header.append(f"#stride\t{self.stride}")
-        path = ROOT / "scenarios" / f"{self.name}.tsv"
-        path.write_text("\n".join(header + self.lines) + "\n", encoding="utf-8")
+        (directory / f"{self.name}.tsv").write_text("\n".join(header + self.lines) + "\n", encoding="utf-8")
 
 
 def corpus_ticks(name):
@@ -447,7 +449,7 @@ def endurance():
     yield s
 
 
-def numbers():
+def numbers(directory):
     """Doubles soumis aux écritures décimales, en bits hexadécimaux.
 
     Les nombres sous-normaux (< 2,3e-308) sont exclus : voir le registre des divergences.
@@ -461,21 +463,18 @@ def numbers():
     values += [rng.randint(0, 80_000) * 5 / 1.0 for _ in range(500)]
     values += [round(rng.uniform(-180, 180), rng.randint(5, 14)) for _ in range(500)]
     rows = [struct.pack(">d", value).hex() for value in values]
-    (ROOT / "scenarios" / "numbers.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+    (directory / "numbers.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
 def main():
-    directory = ROOT / "scenarios"
-    directory.mkdir(exist_ok=True)
-    for stale in directory.glob("*.tsv"):
-        stale.unlink()
+    directory = Path(sys.argv[1])
     count = events = 0
     for family in (corpus, battery, behaviours, application, fuzz, endurance):
         for scenario in family():
-            scenario.write()
+            scenario.write(directory)
             count += 1
             events += len(scenario.lines)
-    numbers()
+    numbers(directory)
     print(f"{count} scénarios, {events} événements")
 
 

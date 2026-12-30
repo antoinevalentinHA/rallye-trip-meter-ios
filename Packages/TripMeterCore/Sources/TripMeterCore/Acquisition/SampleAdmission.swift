@@ -140,9 +140,11 @@ public struct SampleAdmission: Sendable {
 /// alors appris. Une position en cache (date fixe) ou un lot en retard (dates livrées
 /// d'un coup) ne remplissent jamais cette condition.
 private struct SourceClock: Sendable {
-    private struct Observation {
-        var timestampMillis: Int64
-        var monotonicMillis: Int64
+    /// Flux régulier en cours d'observation.
+    private struct Flow {
+        var firstTimestampMillis: Int64
+        var firstAtMillis: Int64
+        var lastAtMillis: Int64
     }
 
     private static let learningMillis: Int64 = 3_000
@@ -150,8 +152,7 @@ private struct SourceClock: Sendable {
     private static let maxSpacingMillis: Int64 = 5_000
 
     private var offsetMillis: Int64 = 0
-    /// Première et dernière positions du flux régulier en cours d'observation.
-    private var flow: (first: Observation, last: Observation)?
+    private var flow: Flow?
 
     /// - Returns: `nil` si la position est périmée, ou datée du futur.
     mutating func now(
@@ -163,25 +164,19 @@ private struct SourceClock: Sendable {
             flow = nil
             return wallMillis + offsetMillis
         }
-        let seen = Observation(timestampMillis: timestamp, monotonicMillis: monotonicMillis)
-        guard let flow, continues(flow, with: seen) else {
-            flow = (seen, seen)
+        guard var flow, monotonicMillis - flow.lastAtMillis <= Self.maxSpacingMillis,
+              abs((timestamp - flow.firstTimestampMillis) - (monotonicMillis - flow.firstAtMillis)) <= Self.steadinessMillis
+        else {
+            self.flow = Flow(firstTimestampMillis: timestamp, firstAtMillis: monotonicMillis, lastAtMillis: monotonicMillis)
             return nil
         }
-        guard monotonicMillis - flow.first.monotonicMillis >= Self.learningMillis else {
-            self.flow = (flow.first, seen)
+        flow.lastAtMillis = monotonicMillis
+        guard monotonicMillis - flow.firstAtMillis >= Self.learningMillis else {
+            self.flow = flow
             return nil
         }
         offsetMillis = timestamp - wallMillis
         self.flow = nil
         return timestamp
-    }
-
-    private func continues(_ flow: (first: Observation, last: Observation), with seen: Observation) -> Bool {
-        let advance = seen.timestampMillis - flow.first.timestampMillis
-        let elapsed = seen.monotonicMillis - flow.first.monotonicMillis
-        return seen.timestampMillis > flow.last.timestampMillis
-            && seen.monotonicMillis - flow.last.monotonicMillis <= Self.maxSpacingMillis
-            && abs(advance - elapsed) <= Self.steadinessMillis
     }
 }

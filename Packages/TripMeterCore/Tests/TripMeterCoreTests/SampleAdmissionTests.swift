@@ -152,9 +152,9 @@ struct SampleAdmissionTests {
             let cached = fix(point(north: Double(second), at: epoch - 60_000))
             #expect(admission.evaluate(cached, wallMillis: epoch + elapsed, monotonicMillis: elapsed).outcome == .staleLocation)
         }
-        for second in 0..<60 { // une minute de positions, livrée en 60 ms
+        for second in 0..<60 { // une minute de positions, livrée en 6 s
             let late = fix(point(at: epoch + Int64(second) * 1_000))
-            let now = Int64(120_000 + second)
+            let now = Int64(120_000 + second * 100)
             #expect(admission.evaluate(late, wallMillis: epoch + now, monotonicMillis: now).outcome == .staleLocation)
         }
     }

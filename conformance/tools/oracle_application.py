@@ -5,15 +5,17 @@
 
 Seconde écriture de docs/contrats/acquisition_ios.md, indépendante du code Swift : elle
 ne lit ni ses sources ni ses journaux. Pour chaque scénario, elle écrit une ligne par
-événement dans conformance/application/ :
+événement :
   sort de la position (ou « - »)   rupture de référence appliquée avant (ou « - »)
 Un scénario dont une position n'est pas datée est ignoré : Core Location date toujours les
-siennes. Le harnais Kotlin fait ensuite calculer par le moteur Android d'origine l'état attendu de
-l'application, dans conformance/golden-application/. Relancer ne doit rien changer.
+siennes. Le harnais Kotlin fait ensuite calculer par le moteur Android d'origine l'état
+attendu de l'application.
+
+    oracle_application.py <scénarios> <sortie>      (voir verifier_reference.sh)
 """
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 FRESH, POOR, GAP, LOST, INTERVAL = 5_000, 30.0, 10_000, 10_000, 900
 LEARNING, STEADINESS, SPACING, CLOCK_TOLERANCE = 3_000, 500, 5_000, 1_000
 
@@ -82,8 +84,7 @@ class Application:
         self.stale_flow.append((date, self.uptime))
         first_date, first_uptime = self.stale_flow[0]
         regular = len(self.stale_flow) == 1 or (
-            date > self.stale_flow[-2][0]
-            and self.uptime - self.stale_flow[-2][1] <= SPACING
+            self.uptime - self.stale_flow[-2][1] <= SPACING
             and abs((date - first_date) - (self.uptime - first_uptime)) <= STEADINESS)
         if not regular:
             self.stale_flow = [(date, self.uptime)]
@@ -147,11 +148,8 @@ def expected(lines):
 
 
 def main():
-    directory = ROOT / "application"
-    directory.mkdir(exist_ok=True)
-    for stale in directory.glob("*.tsv"):
-        stale.unlink()
-    for scenario in sorted((ROOT / "scenarios").glob("*.tsv")):
+    scenarios, directory = map(Path, sys.argv[1:3])
+    for scenario in sorted(scenarios.glob("*.tsv")):
         rows = expected(scenario.read_text(encoding="utf-8").split("\n"))
         if rows:
             (directory / scenario.name).write_text("".join(rows), encoding="utf-8")

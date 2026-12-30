@@ -13,6 +13,8 @@ public final class FileSessionRecorder: SessionRecorder {
     private let archive: SessionTraceArchive
     private let commitHash: String
     private let device: String
+    /// Remplacée dans les essais pour simuler un disque qui refuse l'écriture.
+    var open: (URL) throws -> FileHandle = { try FileHandle(forWritingTo: $0) }
     private var handle: FileHandle?
     private var pending: [String] = []
     public private(set) var isInterrupted = false
@@ -28,7 +30,7 @@ public final class FileSessionRecorder: SessionRecorder {
         isInterrupted = true
         guard let url = try? archive.newLogURL(startedAtMillis: startedAtMillis),
               FileManager.default.createFile(atPath: url.path, contents: nil),
-              let opened = try? FileHandle(forWritingTo: url)
+              let opened = try? open(url)
         else { return }
         handle = opened
         isInterrupted = false

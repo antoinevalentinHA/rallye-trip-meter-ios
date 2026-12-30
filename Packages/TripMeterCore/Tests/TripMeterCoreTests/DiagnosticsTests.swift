@@ -289,6 +289,17 @@ struct TraceArchiveTests {
         #expect(!runtime.readout.isLogInterrupted)
     }
 
+    @Test("Écriture du journal refusée en cours de route : signalée jusqu'à l'arrêt")
+    func writeFailureIsReported() throws {
+        let archive = SessionTraceArchive(workDirectory: try temporaryDirectory(), publishedDirectory: try temporaryDirectory())
+        let recorder = FileSessionRecorder(archive: archive, commitHash: "essai", device: "essai")
+        recorder.open = { try FileHandle(forReadingFrom: $0) } // toute écriture y échoue
+        recorder.begin(startedAtMillis: 0)
+        #expect(recorder.isInterrupted)
+        recorder.finish()
+        #expect(!recorder.isInterrupted)
+    }
+
     @Test("GPX : XML valide, caractères échappés, relecture fidèle")
     func gpxRoundTrip() throws {
         let entry = TickLogEntry(
