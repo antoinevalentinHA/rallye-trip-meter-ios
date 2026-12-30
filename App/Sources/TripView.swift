@@ -61,12 +61,11 @@ struct TripView: View {
                     speedCard(isRow: false).frame(height: height * 0.25)
                 }
             }
-            HStack(spacing: 8) {
-                GpsStatus(model: model)
-                Spacer(minLength: 0)
-                calibrationBadge
-                Spacer(minLength: 0)
-                SessionStatus(model: model)
+            // Trop large sur un petit iPhone en texte agrandi : taille courante, plutôt que
+            // de sortir de l'écran.
+            ViewThatFits(in: .horizontal) {
+                statusRow
+                statusRow.dynamicTypeSize(...DynamicTypeSize.large)
             }
             .padding(.horizontal, 12)
             .frame(height: 46)
@@ -113,6 +112,16 @@ struct TripView: View {
     }
 
     // MARK: - Éléments
+
+    private var statusRow: some View {
+        HStack(spacing: 8) {
+            GpsStatus(model: model)
+            Spacer(minLength: 0)
+            calibrationBadge
+            Spacer(minLength: 0)
+            SessionStatus(model: model)
+        }
+    }
 
     private var options: some View {
         OptionsMenu(isStopped: model.isStopped, model: model, sheet: $sheet)

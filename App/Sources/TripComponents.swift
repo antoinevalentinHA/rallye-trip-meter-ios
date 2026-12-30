@@ -223,7 +223,7 @@ struct NoticeBanner: View {
                 Label(notice.rawValue, systemImage: notice.isFault ? "exclamationmark.triangle.fill" : "pause.circle.fill")
                     .font(.subheadline.weight(.heavy))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(foreground)
                     .padding(.horizontal, 12)
                     .frame(height: 34)

@@ -35,7 +35,7 @@ Pour chaque essai, noter : modèle d'iPhone, version d'iOS, révision de l'appli
 | A17 | Avancer l'heure de l'iPhone de 2 min, démarrer une session et marcher ; recommencer en la reculant | Mesure en 3 s environ, puis distance normale |
 | A18 | Changer l'heure pendant une session | La distance continue ; au plus quelques secondes perdues |
 | A19 | En roulant, laisser le menu OPTIONS ouvert 10 s, puis choisir « Réinitialiser total » | Le menu reste stable, le bon élément répond |
-| A20 | VoiceOver : lire les compteurs, remettre le partiel à zéro, corriger de +10 m | Tout est annoncé et utilisable |
+| A20 | VoiceOver : lire les compteurs, remettre le partiel à zéro, corriger de +10 m, ouvrir OPTIONS en explorant l'écran du doigt | Tout est annoncé et utilisable |
 
 ## B. Positions reçues (environ 1 h)
 
