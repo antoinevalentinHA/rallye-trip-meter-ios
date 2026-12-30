@@ -21,7 +21,7 @@ Le code Kotlin du [commit de référence](../references.md) est compilé tel que
 | Distances et textes affichés | 27 242 événements | au plus 3 × 10⁻¹¹ m, soit 7 % de la tolérance |
 | Nombres écrits (JSONL, GPX, écran) | 3 020 | **aucun** |
 | Journaux réels réencodés et GPX produits | 12 | **aucun**, à l'octet près |
-| Fichiers écrits par iOS et relus par le code Android | 3 JSONL, 3 GPX | aucun rejet |
+| Fichiers écrits par iOS et relus par le code Android | 3 JSONL, 3 GPX | aucun rejet, total retrouvé |
 
 Sur des entrées identiques, les deux moteurs prennent les mêmes décisions. Le scénario d'endurance n'écrit ses distances que tous les 100 événements ; ses décisions sont toutes comparées.
 

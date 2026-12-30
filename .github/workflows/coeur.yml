@@ -39,7 +39,7 @@ jobs:
           swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance
           --report reports/conformite-linux.md --export reports/export-ios
       - name: Fichiers iOS relus par le code Android
-        run: java -jar conformance/.work/harness.jar accept reports/export-ios
+        run: java -jar conformance/.work/harness.jar accept reports/export-ios conformance/golden-application
       - name: Résumé
         if: ${{ !cancelled() }}
         run: head -20 reports/conformite-linux.md | tee -a "$GITHUB_STEP_SUMMARY" || true

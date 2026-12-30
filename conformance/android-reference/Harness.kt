@@ -26,6 +26,7 @@ import fr.arsenal.rallyetripmeter.ui.mapper.toTripDisplayState
 import fr.arsenal.rallyetripmeter.domain.model.TripState
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 private class ScriptedLocationEngine : LocationEngine {
     var sample: LocationSample? = null
@@ -260,23 +261,21 @@ private fun codec(directory: File, output: File) {
 }
 
 /** Relit avec les lecteurs Android des fichiers produits par l'application iOS. */
-private fun accept(directory: File) {
-    val files = directory.listFiles()!!.sortedBy { it.name }
-    require(files.isNotEmpty()) { "Aucun fichier iOS à relire dans $directory" }
-    for (file in files) {
-        when (file.extension) {
-            "jsonl" -> {
-                val lines = file.readLines().filter { it.isNotBlank() }
-                TickLogJsonl.parseMeta(lines.first())
-                lines.drop(1).forEach { TickLogJsonl.parseEntry(it) }
-                println("${file.name}: ${lines.size - 1} ticks relus par le codec Android, 0 rejet")
-            }
-            "gpx" -> {
-                val track = GpxTrackReader.parse(file.readText())
-                require(track.pointCount > 0) { "${file.name}: aucun point relu" }
-                println("${file.name}: ${track.pointCount} points relus par le lecteur Android")
-            }
+/** Relit les fichiers écrits par iOS et vérifie qu'ils portent le total attendu. */
+private fun accept(directory: File, golden: File) {
+    val logs = directory.listFiles { f -> f.extension == "jsonl" }!!.sortedBy { it.name }
+    require(logs.size == 3) { "${logs.size} journaux iOS dans $directory, 3 attendus" }
+    for (log in logs) {
+        val lines = log.readLines().filter { it.isNotBlank() }
+        val scenario = TickLogJsonl.parseMeta(lines.first()).commitHash.substringAfter('"').substringBefore('"')
+        val entries = lines.drop(1).map { TickLogJsonl.parseEntry(it) }
+        val expected = File(golden, "$scenario.tsv").readLines().last { !it.startsWith("#") }.split('\t')[2].toDouble()
+        require(abs(entries.last().totalMeters - expected) < 1e-9) {
+            "$scenario : ${entries.last().totalMeters} m dans le journal iOS, $expected m attendus"
         }
+        val track = GpxTrackReader.parse(File(directory, "${log.nameWithoutExtension}.gpx").readText())
+        require(track.pointCount == entries.count { it.latitude != null }) { "$scenario : ${track.pointCount} points GPX" }
+        println("$scenario : ${entries.size} ticks et ${track.pointCount} points relus par le code Android, total $expected m")
     }
 }
 
@@ -296,7 +295,7 @@ fun main(args: Array<String>) {
         }
         "numbers" -> numbers(File(args[1]), File(args[2]))
         "codec" -> codec(File(args[1]), File(args[2]))
-        "accept" -> accept(File(args[1]))
+        "accept" -> accept(File(args[1]), File(args[2]))
         else -> error("Mode inconnu : ${args[0]}")
     }
 }
