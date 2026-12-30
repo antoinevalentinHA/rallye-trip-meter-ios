@@ -19,7 +19,7 @@ Réception GPS réelle, écran verrouillé, consommation, chaleur, lecture en pl
 
 **Mesure, communes à Android**
 
-- **Un véhicule arrêté peut compter**, parfois des kilomètres, si le GPS fournit une vitesse fausse ou aucune vitesse ([taux mesurés](conformite/batterie_t1_t10.md)). « DISTANCE INCERTAINE » s'affiche alors. À l'arrêt prolongé, touchez PAUSE.
+- **Un véhicule arrêté peut compter**, parfois des kilomètres, si le GPS fournit une vitesse fausse ou aucune vitesse ([taux mesurés](conformite/batterie_t1_t10.md)). « DISTANCE INCERTAINE » s'affiche si la vitesse manque ou reste sous 5,6 km/h ; une vitesse fausse plus élevée passe inaperçue. À l'arrêt prolongé, touchez PAUSE.
 - **La marche lente est sous-comptée** : 31 % et 44 % de moins que la référence sur les deux marches enregistrées. Sous 5 km/h environ, presque rien n'est compté ; « DISTANCE INCERTAINE » s'affiche.
 - **Le départ s'affiche avec retard.** Le filtre attend huit positions avant de le confirmer : les compteurs restent figés environ 8 s, puis rattrapent la distance d'un coup.
 - **Un déplacement de moins de 8 s ne compte pas**, par exemple avancer d'une place dans une file.

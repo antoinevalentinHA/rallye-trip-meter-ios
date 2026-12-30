@@ -119,15 +119,24 @@ captures)
         raw="$(mktemp -d)"
         xcrun xcresulttool export attachments --path "$result" --output-path "$raw"
         python3 - "$raw" "$reports/captures" <<'PY'
-import json, re, shutil, sys
+import json, re, shutil, subprocess, sys
 from pathlib import Path
 
 raw, target = Path(sys.argv[1]), Path(sys.argv[2])
+shown = 0
 for test in json.loads((raw / "manifest.json").read_text()):
     for item in test["attachments"]:
-        name = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.)", "", item["suggestedHumanReadableName"])
-        if name.endswith(".png"):
-            shutil.copy(raw / item["exportedFileName"], target / name.replace(" ", "-").lower())
+        source, name = raw / item["exportedFileName"], item["suggestedHumanReadableName"]
+        if name.startswith("App UI hierarchy") and shown < 2:
+            shown += 1
+            print(f"--- Écran au moment d'un échec ({test['testIdentifier']})")
+            print("\n".join(line[:240] for line in source.read_text().splitlines()[:90]))
+        elif name.startswith("UI Snapshot"):
+            image = f"echec-{test['testIdentifier'].split('/')[-1].strip('()').lower()}-{name[-11:-3]}.png"
+            subprocess.run(["sips", "-s", "format", "png", source, "--out", target / image], stdout=subprocess.DEVNULL)
+        elif name.endswith(".png"):
+            name = re.sub(r"_\d+_[0-9A-F-]{36}(?=\.)", "", name)
+            shutil.copy(source, target / name.replace(" ", "-").lower())
 PY
     done
     ls "$reports/captures"

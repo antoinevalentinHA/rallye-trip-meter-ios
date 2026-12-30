@@ -67,6 +67,10 @@ final class TripUITests: XCTestCase {
             print("DIAGNOSTIC \(item.elementType.rawValue) \(item.identifier) \(item.frame) touchable=\(item.isHittable)")
         }
         print("DIAGNOSTIC état \(app.state.rawValue), alertes système \(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count)")
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        pause(2)
+        capture("cible-hors-d-atteinte-apres-toucher")
+        print("DIAGNOSTIC boutons après un toucher brut : \(app.buttons.allElementsBoundByIndex.map(\.label))")
         XCTFail("Non touchable : \(target)")
     }
 
