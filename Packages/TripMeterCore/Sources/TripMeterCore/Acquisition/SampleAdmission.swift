@@ -118,6 +118,11 @@ public struct SampleAdmission: Sendable {
                 reset = .timeGap
             }
         }
+        // Une estimation plus juste de l'heure peut révéler que la référence datait
+        // d'avant START ou REPRISE.
+        if reset == nil, let lastMeasuredMillis, sourceNow - lastMeasuredMillis > elapsedMeasuring(monotonicMillis) {
+            reset = .staleReference
+        }
         lastAdmitted = sample
         if reset == nil, let lastMeasuredMillis,
            fix.timestampMillis - lastMeasuredMillis < policy.samplingIntervalMillis {
@@ -132,51 +137,86 @@ public struct SampleAdmission: Sendable {
     }
 }
 
-/// Heure de la source de positions, déduite de celle de l'iPhone.
+/// Heure de la source de positions, déduite de celle de l'iPhone (contrat A-5).
 ///
 /// Un équipage règle parfois son iPhone sur l'heure officielle du rallye. Si les
-/// positions restent datées à l'heure GPS, toutes paraîtraient périmées. Un flux régulier
-/// dont les dates avancent au rythme de l'horloge monotone est vivant : son décalage est
-/// alors appris. Une position en cache (date fixe) ou un lot en retard (dates livrées
-/// d'un coup) ne remplissent jamais cette condition.
+/// positions restent datées à l'heure GPS, elles paraîtraient périmées, ou venues du
+/// futur. L'écart se lit sur la position livrée le plus vite : aucune ne précède sa date.
 private struct SourceClock: Sendable {
-    /// Flux régulier en cours d'observation.
-    private struct Flow {
-        var firstTimestampMillis: Int64
-        var firstAtMillis: Int64
+    /// Positions observées depuis un instant donné.
+    private struct Observation {
+        var firstApparentOffset: Int64
+        var fastestOffset: Int64
+        var sinceMillis: Int64
         var lastAtMillis: Int64
+
+        init(_ apparentOffset: Int64, atMillis now: Int64) {
+            (firstApparentOffset, fastestOffset) = (apparentOffset, apparentOffset)
+            (sinceMillis, lastAtMillis) = (now, now)
+        }
+
+        mutating func add(_ apparentOffset: Int64, atMillis now: Int64) {
+            fastestOffset = max(fastestOffset, apparentOffset)
+            lastAtMillis = now
+        }
+
+        var durationMillis: Int64 { lastAtMillis - sinceMillis }
     }
 
+    private static let refreshMillis: Int64 = 5_000
     private static let learningMillis: Int64 = 3_000
-    private static let steadinessMillis: Int64 = 500
+    private static let steadinessMillis: Int64 = 1_500
     private static let maxSpacingMillis: Int64 = 5_000
 
+    /// Heure de la source moins heure de l'iPhone.
     private var offsetMillis: Int64 = 0
-    private var flow: Flow?
+    /// Positions récentes d'âge plausible : elles affinent l'écart.
+    private var plausible: Observation?
+    /// Positions d'âge invraisemblable : un flux régulier est vivant malgré ses dates.
+    /// Une position en cache (date fixe) ou un lot en retard (dates livrées d'un coup)
+    /// ne sont jamais réguliers.
+    private var implausible: Observation?
 
     /// - Returns: `nil` si la position est périmée, ou datée du futur.
     mutating func now(
-        for timestamp: Int64, wallMillis: Int64, monotonicMillis: Int64, maxAgeMillis: Int64
+        for timestamp: Int64, wallMillis: Int64, monotonicMillis now: Int64, maxAgeMillis: Int64
     ) -> Int64? {
         // Une date négative ou nulle n'a pas de sens, et ferait déborder les calculs.
         guard timestamp > 0 else { return nil }
-        if abs(wallMillis + offsetMillis - timestamp) <= maxAgeMillis {
-            flow = nil
-            return wallMillis + offsetMillis
+        let apparentOffset = timestamp - wallMillis
+        if abs(timestamp - (wallMillis + offsetMillis)) <= maxAgeMillis {
+            implausible = nil
+            refine(with: apparentOffset, atMillis: now)
+        } else if !learn(from: apparentOffset, atMillis: now) {
+            return nil
         }
-        guard var flow, monotonicMillis - flow.lastAtMillis <= Self.maxSpacingMillis,
-              abs((timestamp - flow.firstTimestampMillis) - (monotonicMillis - flow.firstAtMillis)) <= Self.steadinessMillis
+        return wallMillis + offsetMillis
+    }
+
+    private mutating func refine(with apparentOffset: Int64, atMillis now: Int64) {
+        plausible?.add(apparentOffset, atMillis: now)
+        let observation = plausible ?? Observation(apparentOffset, atMillis: now)
+        plausible = observation
+        offsetMillis = max(offsetMillis, apparentOffset)
+        if observation.durationMillis >= Self.refreshMillis {
+            offsetMillis = observation.fastestOffset
+            plausible = Observation(apparentOffset, atMillis: now)
+        }
+    }
+
+    /// Vrai quand le flux est reconnu vivant.
+    private mutating func learn(from apparentOffset: Int64, atMillis now: Int64) -> Bool {
+        guard var flow = implausible, now - flow.lastAtMillis <= Self.maxSpacingMillis,
+              abs(apparentOffset - flow.firstApparentOffset) <= Self.steadinessMillis
         else {
-            self.flow = Flow(firstTimestampMillis: timestamp, firstAtMillis: monotonicMillis, lastAtMillis: monotonicMillis)
-            return nil
+            implausible = Observation(apparentOffset, atMillis: now)
+            return false
         }
-        flow.lastAtMillis = monotonicMillis
-        guard monotonicMillis - flow.firstAtMillis >= Self.learningMillis else {
-            self.flow = flow
-            return nil
-        }
-        offsetMillis = timestamp - wallMillis
-        self.flow = nil
-        return timestamp
+        flow.add(apparentOffset, atMillis: now)
+        implausible = flow
+        guard flow.durationMillis >= Self.learningMillis else { return false }
+        offsetMillis = flow.fastestOffset
+        (plausible, implausible) = (nil, nil)
+        return true
     }
 }

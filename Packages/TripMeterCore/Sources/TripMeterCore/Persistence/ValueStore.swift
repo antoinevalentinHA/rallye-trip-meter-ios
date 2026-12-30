@@ -11,13 +11,15 @@ public protocol ValueStore<Value> {
     func save(_ value: Value) throws
 }
 
-/// Ce que l'utilisateur doit savoir de la dernière fermeture. Conservé d'un lancement à
-/// l'autre jusqu'à ce qu'il reprenne la main (reprise, arrêt ou nouveau parcours).
-public enum RestorationIncident: String, Codable, Sendable {
+/// Ce que l'équipage doit savoir de ses compteurs. Conservé d'un lancement à l'autre,
+/// jusqu'à ce qu'il reprenne la main.
+public enum TripIncident: String, Codable, Sendable {
     /// Une session active a été interrompue : une distance peut manquer.
     case interruptedSession
     /// La sauvegarde était illisible : les compteurs sont repartis de zéro.
     case unreadableState
+    /// Une distance a été parcourue sans être mesurée. Toute commande vaut acquittement.
+    case missingDistance
 }
 
 /// Champs durables du trip meter. L'état du filtre n'en fait pas partie.
@@ -25,13 +27,13 @@ public struct TripStateSnapshot: Codable, Equatable, Sendable {
     public var totalDistanceMeters: Double
     public var partialDistanceMeters: Double
     public var sessionState: SessionState
-    public var incident: RestorationIncident?
+    public var incident: TripIncident?
 
     public init(
         totalDistanceMeters: Double,
         partialDistanceMeters: Double,
         sessionState: SessionState,
-        incident: RestorationIncident? = nil
+        incident: TripIncident? = nil
     ) {
         self.totalDistanceMeters = totalDistanceMeters
         self.partialDistanceMeters = partialDistanceMeters
@@ -54,7 +56,7 @@ public struct TripStateSnapshot: Codable, Equatable, Sendable {
             totalDistanceMeters: try distance(.totalDistanceMeters),
             partialDistanceMeters: try distance(.partialDistanceMeters),
             sessionState: try container.decode(SessionState.self, forKey: .sessionState),
-            incident: try container.decodeIfPresent(RestorationIncident.self, forKey: .incident)
+            incident: try container.decodeIfPresent(TripIncident.self, forKey: .incident)
         )
     }
 }
@@ -71,29 +73,40 @@ extension CalibrationCoefficient: Codable {
 }
 
 /// Fichier JSON remplacé de façon atomique : une coupure laisse l'ancienne version ou
-/// la nouvelle, jamais un fichier tronqué.
-public struct JSONFileStore<Value: Codable>: ValueStore {
+/// la nouvelle, jamais un fichier tronqué. `load` doit précéder `save`.
+public final class JSONFileStore<Value: Codable>: ValueStore {
     public let url: URL
+    /// La lecture a échoué : le fichier en place doit être mis de côté, même s'il
+    /// redevient lisible entre-temps.
+    private var mustSetAside = false
 
     public init(url: URL) { self.url = url }
 
     /// - Returns: `nil` si rien n'a encore été sauvegardé.
-    /// - Throws: si le fichier existe mais est illisible. Il reste en place : la
+    /// - Throws: si le fichier existe mais n'a pas pu être lu. Il reste en place : la
     ///   prochaine sauvegarde le mettra de côté.
     public func load() throws -> Value? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
-        guard envelope.version == Envelope.currentVersion else {
-            throw UnknownVersion(version: envelope.version)
+        do {
+            let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: url))
+            guard envelope.version == Envelope.currentVersion else {
+                throw UnknownVersion(version: envelope.version)
+            }
+            return envelope.value
+        } catch {
+            mustSetAside = true
+            throw error
         }
-        return envelope.value
     }
 
     public func save(_ value: Value) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        do { _ = try load() } catch { try setAside() }
+        if mustSetAside {
+            try setAside()
+            mustSetAside = false
+        }
         var options: Data.WritingOptions = [.atomic]
         #if os(iOS)
         // Écran verrouillé en cours de session : la sauvegarde doit rester possible.
@@ -102,13 +115,14 @@ public struct JSONFileStore<Value: Codable>: ValueStore {
         try JSONEncoder().encode(Envelope(value: value)).write(to: url, options: options)
     }
 
-    /// Renomme un fichier illisible en `.unreadable`, `.unreadable-2`… Aucune copie
-    /// précédente n'est effacée.
+    /// Copie le fichier en `.unreadable`, `.unreadable-2`… sans effacer de copie
+    /// précédente. L'original n'est remplacé que par une écriture réussie : disque plein,
+    /// il reste en place et l'alerte revient au lancement suivant.
     private func setAside() throws {
         let names = ["unreadable"] + (2...99).map { "unreadable-\($0)" }
         let free = names.map(url.appendingPathExtension).first { !FileManager.default.fileExists(atPath: $0.path) }
         guard let free else { throw CocoaError(.fileWriteFileExists) }
-        try FileManager.default.moveItem(at: url, to: free)
+        try FileManager.default.copyItem(at: url, to: free)
     }
 
     struct UnknownVersion: Error { var version: Int }

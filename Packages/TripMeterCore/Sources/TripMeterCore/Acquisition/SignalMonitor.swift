@@ -37,8 +37,8 @@ struct SignalMonitor {
     private var admitted: Reception?
     private var refused: Reception?
     private var hasReportedLoss = false
-    /// Première des positions admises consécutives dépourvues de vitesse.
-    private var speedlessSinceMillis: Int64?
+    /// Vitesses des dernières positions mesurées, la plus récente à la fin.
+    private var recentSpeeds: [Double?] = []
 
     init(policy: AcquisitionPolicy) {
         self.policy = policy
@@ -52,13 +52,13 @@ struct SignalMonitor {
 
     mutating func stop() { self = SignalMonitor(policy: policy) }
 
-    mutating func didAdmit(_ sample: LocationSample, atMillis now: Int64) {
+    mutating func didAdmit(_ sample: LocationSample, isMeasured: Bool, atMillis now: Int64) {
         admitted = Reception(
             atMillis: now,
             accuracyMeters: sample.accuracyMeters,
             speedMetersPerSecond: sample.speedMetersPerSecond
         )
-        speedlessSinceMillis = sample.speedMetersPerSecond == nil ? speedlessSinceMillis ?? now : nil
+        if isMeasured { recentSpeeds = (recentSpeeds + [sample.speedMetersPerSecond]).suffix(policy.speedReviewWindow) }
         refused = nil
         hasReportedLoss = false
     }
@@ -71,6 +71,7 @@ struct SignalMonitor {
     mutating func pollLoss(atMillis now: Int64) -> Bool {
         guard !hasReportedLoss, let admitted, isLost(admitted, now) else { return false }
         hasReportedLoss = true
+        recentSpeeds = []
         return true
     }
 
@@ -83,10 +84,21 @@ struct SignalMonitor {
         guard let admitted else { return .searching }
         guard !isLost(admitted, now) else { return .lost }
         let accuracy = admitted.accuracyMeters ?? .infinity
-        let isSpeedless = speedlessSinceMillis.map { now - $0 > policy.speedlessDegradedAfterMillis } ?? false
-        return accuracy <= policy.maxAccuracyOkMeters && !isSpeedless
+        return accuracy <= policy.maxAccuracyOkMeters && !lacksSpeed
             ? .ok(accuracyMeters: accuracy)
             : .degraded(accuracyMeters: accuracy)
+    }
+
+    private var lacksSpeed: Bool {
+        recentSpeeds.filter { $0 == nil }.count > policy.maxSpeedlessSamples
+    }
+
+    /// Vrai quand la vitesse reçue ne permet pas au filtre de distinguer un arrêt d'un
+    /// déplacement lent : la distance peut être sous-comptée ou, à l'arrêt, inventée.
+    var isDistanceUncertain: Bool {
+        lacksSpeed || recentSpeeds.filter {
+            $0.map(policy.ambiguousSpeedMetersPerSecond.contains) ?? false
+        }.count > policy.maxAmbiguousSamples
     }
 
     /// Vitesse présentable : absente si périmée, nulle sous le plancher stationnaire.

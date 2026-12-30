@@ -303,6 +303,115 @@ struct ContinuityTests {
     }
 }
 
+struct MissingDistanceTests {
+    func driving() -> Bench {
+        let bench = Bench()
+        bench.start()
+        bench.drive(seconds: 20)
+        return bench
+    }
+
+    @Test("A-10 : une distance roulée sans signal reste annoncée jusqu'à la prochaine commande", arguments: TripControllerTests.everyCommand)
+    func tunnel(command: TripCommand) {
+        let bench = driving()
+        bench.tick(20)
+        bench.north += 300
+        bench.fix()
+        #expect(bench.runtime.readout.incident == .missingDistance)
+        #expect(abs(bench.total - 300) < 0.01)
+        bench.drive(seconds: 60)
+        #expect(bench.runtime.readout.incident == .missingDistance)
+        #expect(Bench(restoring: bench.store.saved.last).runtime.readout.incident != nil)
+        bench.runtime.perform(command)
+        #expect(bench.runtime.readout.incident == nil)
+    }
+
+    @Test("Signal perdu à l'arrêt, ou trou comblé : aucune distance ne manque, aucune alerte")
+    func nothingIsMissing() {
+        let bench = driving()
+        bench.stand(seconds: 10)
+        bench.tick(120)
+        bench.north += 9 // moins que l'incertitude des deux positions
+        bench.stand(seconds: 5)
+        #expect(bench.runtime.readout.incident == nil)
+        bench.drive(seconds: 20)
+        bench.tick(8)
+        bench.north += 120
+        bench.fix()
+        #expect(bench.runtime.readout.incident == nil)
+        #expect(abs(bench.total - 300 - 300 - 120) < 0.01)
+    }
+
+    @Test("Un trou pendant une pause ne concerne pas la mesure")
+    func gapWhilePaused() {
+        let bench = driving()
+        bench.runtime.perform(.sessionAction)
+        bench.tick(60)
+        bench.north += 900
+        bench.fix()
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 20)
+        #expect(bench.runtime.readout.incident == nil)
+    }
+
+    @Test("Départ interrompu avant d'être confirmé, par une pause ou une perte du signal", arguments: [true, false])
+    func interruptedDeparture(byPause: Bool) {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        bench.drive(seconds: 6)
+        if byPause {
+            bench.runtime.perform(.sessionAction)
+            #expect(bench.runtime.readout.incident == nil)
+            bench.runtime.perform(.sessionAction)
+        } else {
+            bench.tick(11)
+        }
+        #expect(bench.runtime.readout.incident == .missingDistance)
+        bench.drive(seconds: 30)
+        #expect(bench.total < 300 + 36 * 15 - 60)
+    }
+
+    @Test("Une position aberrante emporte de la distance en mouvement, rien à l'arrêt", arguments: [true, false])
+    func outlier(isMoving: Bool) {
+        let bench = driving()
+        if !isMoving { bench.stand(seconds: 20) }
+        bench.tick()
+        bench.fix(speed: isMoving ? 15 : 0, east: 3_000)
+        if isMoving { bench.drive(seconds: 5) } else { bench.stand(seconds: 5) }
+        #expect(bench.runtime.readout.incident == (isMoving ? .missingDistance : nil))
+    }
+
+    @Test("Un nouveau parcours ou une nouvelle session ne commence jamais incomplet", arguments: [TripCommand.newRun, .stop])
+    func freshStart(command: TripCommand) {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        bench.drive(seconds: 6)
+        bench.runtime.perform(command)
+        if command == .stop { bench.runtime.perform(.sessionAction) }
+        bench.drive(seconds: 20)
+        #expect(bench.runtime.readout.incident == nil)
+    }
+
+    @Test("DE-02, V-6 : remis à zéro juste après une avancée, un compteur n'est jamais négatif, et la sauvegarde se relit", arguments: 1...20)
+    func countersStayPositive(seed: UInt64) throws {
+        var random = SeededGenerator(seed)
+        let store = JSONFileStore<TripStateSnapshot>(url: try temporaryDirectory().appendingPathComponent("state.json"))
+        let bench = Bench()
+        bench.start()
+        for _ in 0..<30 {
+            bench.stand(seconds: 12)
+            for _ in 0..<4 { bench.drive(seconds: 1, speed: .random(in: 9...11, using: &random)) }
+            bench.runtime.perform(Bool.random(using: &random) ? .resetPartial : .resetTotal)
+            for _ in 0..<8 { bench.tick(); bench.fix(speed: 0.8) } // vitesse fausse : le départ se confirme sur place
+            #expect(bench.partial >= 0 && bench.total >= 0)
+            bench.runtime.flush()
+            let saved = bench.store.saved.last!
+            try store.save(saved)
+            #expect(try store.load() == saved)
+        }
+    }
+}
+
 /// Remise à zéro pendant les 8 s où le filtre hésite entre dérive et départ. La distance
 /// déjà parcourue sera créditée d'un bloc : elle ne doit pas revenir dans le compteur que
 /// l'utilisateur vient de remettre à zéro (TripState §5.3).
@@ -478,20 +587,52 @@ struct SignalTests {
         #expect(abs(bench.total - 900) < 0.01)
     }
 
-    @Test("Sans vitesse depuis plus de 5 s, le signal est dégradé : la distance est sous-comptée")
+    @Test("Deux positions sans vitesse sur les dix dernières : signal dégradé, distance incertaine")
     func speedlessSignal() {
         let bench = started()
-        for _ in 0..<6 {
-            bench.tick()
-            bench.fix(speed: -1)
-            #expect(bench.signal == .ok(accuracyMeters: 5))
-        }
-        bench.tick()
-        bench.fix(speed: -1)
+        func receive(speed: Double) { bench.tick(); bench.fix(speed: speed) }
+        receive(speed: -1)
+        #expect(bench.signal == .ok(accuracyMeters: 5) && !bench.runtime.readout.isDistanceUncertain)
+        for _ in 0..<7 { receive(speed: 15) }
+        receive(speed: -1)
+        #expect(bench.signal == .degraded(accuracyMeters: 5) && bench.runtime.readout.isDistanceUncertain)
+        receive(speed: 15)
         #expect(bench.signal == .degraded(accuracyMeters: 5))
+        receive(speed: 15) // la première est sortie de la fenêtre
+        #expect(bench.signal == .ok(accuracyMeters: 5) && !bench.runtime.readout.isDistanceUncertain)
+        for _ in 0..<2 { receive(speed: -1) }
+        #expect(bench.signal == .degraded(accuracyMeters: 5))
+        bench.runtime.perform(.sessionAction)
+        #expect(!bench.runtime.readout.isDistanceUncertain) // rien n'est mesuré en pause
+    }
+
+    @Test("A-11 : quatre vitesses entre l'arrêt et 1,56 m/s sur dix, distance incertaine", arguments: [
+        (0.49, false), (0.5, true), (1.55, true), (1.56, false),
+    ])
+    func crawlingIsUncertain(speed: Double, isUncertain: Bool) {
+        let bench = started()
+        for _ in 0..<3 { bench.tick(); bench.fix(speed: speed) }
+        #expect(!bench.runtime.readout.isDistanceUncertain)
         bench.tick()
-        bench.fix(speed: 3)
+        bench.fix(speed: speed)
+        #expect(bench.runtime.readout.isDistanceUncertain == isUncertain)
         #expect(bench.signal == .ok(accuracyMeters: 5))
+    }
+
+    @Test("A-11 : l'alerte accompagne les vrais trajets sous-comptés, pas les trajets en voiture", arguments: [
+        ("route_voiture_20260612_odom_6_80km", 0.0...0.1), // deux minutes au pas, entre 0,6 et 1,5 m/s
+        ("urbain_voiture_20260612_140454", 0.0...0.05),
+        ("urbain_voiture_20260612_142640", 0.0...0.05), ("urbain_voiture_20260612_odom_8_20km_p4_2", 0.0...0.05),
+        ("urbain_voiture_20260615_ref_7_8km", 0.0...0.05), ("urbain_voiture_20260616_ref_7_8km_seg1", 0.0...0.05),
+        ("urbain_voiture_20260616_ref_7_8km_seg2", 0.0...0.05), ("marche_lente_20260613_ref_533m_p4_2", 0.8...1),
+        ("marche_lente_20260615_ref_784m", 0.8...1),
+    ])
+    func realRecordings(name: String, expectedShare: ClosedRange<Double>) throws {
+        let url = conformanceRoot.appendingPathComponent("scenarios/corpus_real_\(name).tsv")
+        let readouts = ApplicationReplay.run(try Scenario(contentsOf: url)).readouts.filter { $0.sessionState == .running }
+        let share = Double(readouts.count { $0.isDistanceUncertain }) / Double(readouts.count)
+        #expect(expectedShare.contains(share), "\(share)")
+        #expect(readouts.allSatisfy { $0.incident == nil })
     }
 
     @Test("DE-24, I-04, TD-22 : vitesse nulle sous 0,5 m/s, absente si inconnue ou périmée")

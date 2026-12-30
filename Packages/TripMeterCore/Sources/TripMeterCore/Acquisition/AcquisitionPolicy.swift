@@ -21,9 +21,15 @@ public struct AcquisitionPolicy: Equatable, Sendable {
     public var gpsLostAfterMillis: Int64 = 10_000
     /// Au-delà, la dernière vitesse et la dernière bonne précision ne sont plus affichées.
     public var speedTimeoutMillis: Int64 = 3_000
+    /// Nombre des dernières positions mesurées dont la vitesse est jugée.
+    public var speedReviewWindow = 10
     /// Sans vitesse, le plancher du filtre monte à l'incertitude de la position et la
-    /// distance devient sous-comptée : au-delà de ce délai, le signal est « dégradé ».
-    public var speedlessDegradedAfterMillis: Int64 = 5_000
+    /// distance devient sous-comptée : à partir de ce nombre, le signal est « dégradé ».
+    public var maxSpeedlessSamples = 1
+    /// De l'arrêt au plancher de mouvement (1,4 m par pas de 900 ms), le filtre peut
+    /// perdre toute la distance ou, si la vitesse est fausse, croire à un départ.
+    public var ambiguousSpeedMetersPerSecond = 0.5..<1.56
+    public var maxAmbiguousSamples = 3
     /// Vitesse sous laquelle l'affichage indique 0 (plancher stationnaire A2).
     public var stationarySpeedMetersPerSecond = 0.5
     /// Silence au-delà duquel un tick sans échantillon est journalisé.
@@ -55,9 +61,14 @@ public enum ReferenceResetReason: String, CaseIterable, Sendable {
     case timeGap = "TIME_GAP"
     case gpsLost = "GPS_LOST"
     case clockChange = "CLOCK_CHANGE"
+    /// L'heure de l'iPhone étant fausse, la référence datait d'avant START ou REPRISE.
+    case staleReference = "STALE_REFERENCE"
 
     /// Une nouvelle session repart de l'état initial du filtre, à l'arrêt. Les autres
     /// ruptures, reprise comprise, ne changent que la référence : remettre la machine à
     /// l'arrêt imposerait huit secondes de confirmation à un véhicule qui roule.
     var restartsMachine: Bool { self == .sessionStart }
+
+    /// Rupture subie en route : la distance parcourue entre-temps est perdue.
+    var losesDistance: Bool { [.timeGap, .gpsLost, .clockChange].contains(self) }
 }

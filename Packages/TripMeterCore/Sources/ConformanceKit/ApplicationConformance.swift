@@ -58,6 +58,8 @@ public enum ApplicationReplay {
         public var rows: [TraceRow] = []
         /// Sort de la position de chaque événement, tel que journalisé.
         public var outcomes: [String] = []
+        /// Ce que l'écran affirme après chaque événement.
+        public var readouts: [TripReadout] = []
     }
 
     public static func run(_ scenario: Scenario) -> Result {
@@ -73,6 +75,8 @@ public enum ApplicationReplay {
             let judged = ticks.last { $0.annotations.admission != nil }
             let measured = judged.flatMap { $0.annotations.admission == .measured ? $0.entry : nil }
             result.outcomes.append(judged?.annotations.admission?.rawValue ?? "-")
+
+            result.readouts.append(runtime.readout)
 
             let (state, filter) = (runtime.state, runtime.filterState)
             let decisions: [String] = [
@@ -121,6 +125,7 @@ public enum ApplicationReplay {
             switch event {
             case .command(let command): runtime.perform(command)
             case .calibrate: break
+            case .setClock(let millis): clock.wallMillis += millis
             case .sample(let sample, _, let arrival):
                 elapse(to: arrival, clock, runtime)
                 runtime.receive(fix(from: sample))

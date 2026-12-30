@@ -3,8 +3,9 @@
 # Copyright (C) 2026 Antoine VALENTIN
 """Dit ce que l'application iOS doit laisser atteindre le filtre, d'après le contrat.
 
-Seconde écriture de docs/contrats/acquisition_ios.md, indépendante du code Swift : elle
-ne lit ni ses sources ni ses journaux. Pour chaque scénario, elle écrit une ligne par
+Seconde écriture de docs/contrats/acquisition_ios.md, §4 et §5. Elle ne lit ni le code
+Swift ni ses journaux : elle révèle une erreur de programmation, pas une erreur du
+contrat, que seuls les essais contre la distance vraie peuvent trouver. Pour chaque scénario, elle écrit une ligne par
 événement :
   sort de la position (ou « - »)   rupture de référence appliquée avant (ou « - »)
 Un scénario dont une position n'est pas datée est ignoré : Core Location date toujours les
@@ -17,7 +18,7 @@ import sys
 from pathlib import Path
 
 FRESH, POOR, GAP, LOST, INTERVAL = 5_000, 30.0, 10_000, 10_000, 900
-LEARNING, STEADINESS, SPACING, CLOCK_TOLERANCE = 3_000, 500, 5_000, 1_000
+REFRESH, LEARNING, STEADINESS, SPACING, CLOCK_TOLERANCE = 5_000, 3_000, 1_500, 5_000, 1_000
 
 
 class Application:
@@ -31,7 +32,7 @@ class Application:
         """À l'arrêt, plus rien n'est acquis ni retenu."""
         self.admitted = self.admitted_at = self.measured_date = None
         self.loss_known = False
-        self.offset, self.stale_flow = 0, []
+        self.offset, self.recent, self.stale_flow = 0, [], []
         self.measuring_since = None
 
     # Temps
@@ -74,24 +75,28 @@ class Application:
     # Positions
 
     def source_time(self, date):
-        """Heure des positions, `None` si celle-ci est périmée."""
+        """Heure des positions, `None` si celle-ci est périmée ou vient du futur."""
         if date <= 0:
             return None
-        if abs(self.wall + self.offset - date) <= FRESH:
+        ahead = date - self.wall
+        if abs(ahead - self.offset) <= FRESH:
             self.stale_flow = []
+            self.recent.append((self.uptime, ahead))
+            self.offset = max(self.offset, ahead)
+            if self.uptime - self.recent[0][0] >= REFRESH:
+                self.offset = max(gap for _, gap in self.recent)
+                self.recent = [(self.uptime, ahead)]
             return self.wall + self.offset
         # Un flux régulier, daté avec un décalage constant, est vivant malgré ses dates.
-        self.stale_flow.append((date, self.uptime))
-        first_date, first_uptime = self.stale_flow[0]
-        regular = len(self.stale_flow) == 1 or (
-            self.uptime - self.stale_flow[-2][1] <= SPACING
-            and abs((date - first_date) - (self.uptime - first_uptime)) <= STEADINESS)
-        if not regular:
-            self.stale_flow = [(date, self.uptime)]
-        elif self.uptime - first_uptime >= LEARNING:
-            self.offset, self.stale_flow = date - self.wall, []
-            return date
-        return None
+        flow = self.stale_flow
+        if flow and (self.uptime - flow[-1][0] > SPACING or abs(ahead - flow[0][1]) > STEADINESS):
+            flow.clear()
+        flow.append((self.uptime, ahead))
+        if self.uptime - flow[0][0] < LEARNING:
+            return None
+        self.offset = max(gap for _, gap in flow)
+        self.recent, self.stale_flow = [], []
+        return self.wall + self.offset
 
     def judge(self, position):
         date, latitude, longitude, accuracy, speed = position
@@ -113,6 +118,9 @@ class Application:
                 rupture = "CLOCK_CHANGE"
             elif date - last > GAP:
                 rupture = "TIME_GAP"
+        reference = self.measured_date
+        if rupture == "-" and reference is not None and now - reference > self.uptime - self.measuring_since:
+            rupture = "STALE_REFERENCE"
         too_close = rupture == "-" and self.measured_date is not None and date - self.measured_date < INTERVAL
         if self.loses_signal() and rupture == "-":
             rupture = "GPS_LOST"
@@ -135,6 +143,8 @@ def expected(lines):
         outcome, rupture = "-", "-"
         if f[0] == "C":
             rupture = application.command(f[1])
+        elif f[0] == "H":
+            application.wall += int(f[1])
         elif f[0] in "SN":
             rupture = application.until(arrival(f))
             if f[0] == "S" and application.session != "Stopped":

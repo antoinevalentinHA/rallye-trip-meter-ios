@@ -64,6 +64,7 @@ public enum EngineReplay {
                 outcome = pipeline.process(sample: nil, gpsStatus: status, state: state, filterState: filter)
             case .command(let command): state = TripController.apply(command, to: state)
             case .calibrate(let step): calibration = calibration.adjusted(byPerMille: step)
+            case .setClock: break
             }
             if let outcome {
                 state = outcome.state
@@ -155,6 +156,9 @@ public struct EngineComparison: Sendable {
         var compared = 0
 
         for row in rows {
+            if !(row.totalMeters >= 0 && row.partialMeters >= 0) {
+                divergences.append("événement \(row.event) : compteur négatif")
+            }
             verdicts[row.verdict, default: 0] += 1
             if row.verdict == SampleVerdict.acceptedSegment.rawValue {
                 accepted += 1

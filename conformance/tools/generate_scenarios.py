@@ -12,6 +12,7 @@ Format, une opération par ligne, champs séparés par des tabulations, « - » 
   N  heure   statut                       (tick sans échantillon)
   C  commande
   K  pas de calibration, en millièmes
+  H  changement de l'heure de l'iPhone, en millisecondes
 `retard` et `heure` situent l'arrivée sur l'horloge murale ; Android les ignore.
 « #stride n » : la trace de référence n'est écrite qu'un événement sur n, la colonne
 `trail` couvrant tous les autres.
@@ -60,6 +61,9 @@ class Scenario:
 
     def calibrate(self, step):
         self.lines.append(f"K\t{step}")
+
+    def set_clock(self, millis):
+        self.lines.append(f"H\t{millis}")
 
     def wait(self, millis=1000):
         self.now += millis
@@ -382,6 +386,101 @@ def application():
     yield s
 
 
+def clocks():
+    """L'heure de l'iPhone est fausse ou change. `shift` : heure de l'iPhone moins heure GPS."""
+    def drive(s, here, seconds, shift, speed=25.0):
+        for _ in range(seconds):
+            here = (here[0], here[1] + speed)
+            s.fix(*here, speed=speed, lag=shift + 120); s.wait()
+        return here
+
+    for name, shift, purpose in (("retard_2s", -2_000, "retarde de 2 s, dates parfois redonnées"),
+                                 ("avance_4s", 4_000, "avance de 4 s, pauses répétées")):
+        s = Scenario(f"horloge_{name}", f"L'iPhone {purpose}")
+        s.command("SESSION")
+        here = drive(s, (0.0, 0.0), 40, shift)
+        for _ in range(6):
+            if shift > 0:
+                s.command("SESSION")
+                here = drive(s, here, 10, shift)
+                s.command("SESSION")
+            else:
+                s.fix(here[0], here[1] + 9.0, speed=25.0, ts=s.now - 1000, lag=shift + 1_400)
+            here = drive(s, here, 15, shift)
+        yield s
+
+    s = Scenario("horloge_retard_avec_cache", "START en roulant, position en cache de 4 s, iPhone en retard de 4,5 s")
+    s.command("SESSION")
+    s.fix(0, -100.0, speed=25.0, ts=s.now - 4_000, lag=-500 + 120); s.wait()
+    drive(s, (0.0, 0.0), 30, -4_500)
+    yield s
+
+    s = Scenario("horloge_reglee_en_route", "Heure de l'iPhone changée cinq fois en roulant ; positions à l'heure GPS")
+    s.command("SESSION")
+    here, shift = drive(s, (0.0, 0.0), 30, 0), 0
+    for change in (-3_600_000, 3_540_000, 57_000, 6_000, -3_000):
+        s.set_clock(change)
+        shift += change
+        here = drive(s, here, 30, shift)
+    yield s
+
+    s = Scenario("horloge_reglee_dates_suivies", "Même essai, positions datées à l'heure de l'iPhone")
+    s.command("SESSION")
+    here = drive(s, (0.0, 0.0), 30, 0)
+    for change in (-3_600_000, 3_540_000, 57_000, 6_000, -3_000):
+        s.set_clock(change)
+        s.wait(change)
+        here = drive(s, here, 30, 0)
+    yield s
+
+    s = Scenario("horloge_apprise_puis_oubliee", "Écart de 60 s appris malgré un flux irrégulier, puis oublié à STOP")
+    rng = random.Random(910)
+    here = (0.0, 0.0)
+    for _ in range(2):
+        s.command("SESSION")
+        for index in range(60):
+            here = (here[0], here[1] + 25.0)
+            # Livraison irrégulière ; silences de 6 puis 4 s pendant l'apprentissage.
+            s.fix(*here, speed=25.0, lag=60_000 + rng.choice([50, 300, 700, 1_300, 1_900]))
+            pause = {1: 6_000, 3: 4_000}.get(index, 1_000)
+            here = (here[0], here[1] + 25.0 * (pause / 1000 - 1)); s.wait(pause)
+        s.command("STOP")
+        s.wait(3_000)
+    yield s
+
+
+def aberrations():
+    s = Scenario("positions_invalides", "Coordonnées et précisions hors limites, dates absurdes ou futures")
+    s.command("SESSION")
+    here = (0.0, 0.0)
+    for index in range(60):
+        here = (here[0], here[1] + 20.0)
+        if index % 6 == 5:
+            latitude, longitude = s.position(*here)
+            kind = index // 6 % 5
+            s.raw((95.0, latitude, latitude, latitude, latitude)[kind], (longitude, -181.0, longitude, longitude, longitude)[kind],
+                  None if kind == 2 else 5.0, 20.0,
+                  ts=(s.now, s.now, s.now, 0, s.now + 6_000)[kind],
+                  lag=(120, 120, 120, s.now + 120, -5_880)[kind])
+        else:
+            s.fix(*here, speed=20.0)
+        s.wait()
+    yield s
+
+    s = Scenario("remise_a_zero_apres_avancee", "Avancer de 40 m, s'arrêter, remettre à zéro ; vitesse fausse à l'arrêt")
+    s.command("SESSION")
+    rng = random.Random(920)
+    here = (0.0, 0.0)
+    for index in range(40):
+        for _ in range(12):
+            s.fix(*here); s.wait()
+        here = s.drive(here, 4, 10.0 + rng.uniform(-1, 1), heading=rng.uniform(0, 6))
+        s.command(("RESET_PARTIAL", "RESET_TOTAL")[index % 5 == 4])
+        for _ in range(8):
+            s.fix(here[0] + rng.gauss(0, 0.2), here[1] + rng.gauss(0, 0.2), speed=0.8); s.wait()
+    yield s
+
+
 def fuzz():
     """Entrées arbitraires : aucune supposition sur ce qui est « réaliste »."""
     commands = ["MINUS_100", "MINUS_10", "PLUS_10", "PLUS_100", "RESET_PARTIAL", "SESSION", "SESSION",
@@ -432,6 +531,43 @@ def fuzz():
         yield s
 
 
+def application_fuzz():
+    """Ce que Core Location et l'équipage peuvent enchaîner, sans souci de réalisme."""
+    for seed in range(1, 13):
+        rng = random.Random(9500 + seed)
+        s = Scenario(f"fuzz_application_{seed:02d}", f"Aléatoire, horloge et livraison, graine {9500 + seed}")
+        s.command("SESSION")
+        north, speed = 0.0, 20.0
+        shift = rng.choice([0, 0, -4_500, -2_000, 3_000, 60_000, -3_600_000])
+        for _ in range(500):
+            draw = rng.random()
+            if draw < 0.02:
+                change = rng.choice([-3_600_000, -60_000, -3_000, -1_500, 1_500, 3_000, 60_000, 3_600_000])
+                s.set_clock(change)
+                shift += change
+            elif draw < 0.06:
+                s.command(rng.choice(["SESSION", "SESSION", "SESSION", "STOP", "RESET_PARTIAL", "RESET_TOTAL", "NEW_RUN", "PLUS_10"]))
+            elif draw < 0.08:
+                silence = rng.choice([3_000, 6_000, 9_000, 12_000, 40_000])
+                s.wait(silence); north += speed * silence / 1000
+            elif draw < 0.10:  # lot livré d'un coup après une suspension
+                count = rng.randint(3, 15)
+                for index in range(count):
+                    north += speed
+                    s.fix(0, north, speed=speed, lag=shift + (count - 1 - index) * 1_000 + 50 * index); s.wait()
+            elif draw < 0.13:  # position en cache
+                age = rng.choice([500, 1_500, 4_000, 8_000, 60_000])
+                s.fix(0, north - speed * age / 1000, speed=speed, ts=s.now - age, lag=shift + age + 100)
+            if rng.random() < 0.05:
+                speed = rng.choice([0.0, 0.0, 0.8, 3.0, 20.0, 35.0])
+            period = rng.choice([1_000] * 8 + [100, 500, 950, 1_050])
+            north += speed * period / 1000
+            s.fix(rng.gauss(0, 0.5), north, speed=None if rng.random() < 0.05 else speed,
+                  acc=rng.choice([5.0] * 9 + [80.0]), lag=shift + rng.choice([50, 120, 120, 400, 900]))
+            s.wait(period)
+        yield s
+
+
 def endurance():
     s = Scenario("endurance_3h", "Trois heures : liaisons, arrêts, épreuves, corrections", stride=100)
     rng = random.Random(777)
@@ -469,7 +605,7 @@ def numbers(directory):
 def main():
     directory = Path(sys.argv[1])
     count = events = 0
-    for family in (corpus, battery, behaviours, application, fuzz, endurance):
+    for family in (corpus, battery, behaviours, application, clocks, aberrations, fuzz, application_fuzz, endurance):
         for scenario in family():
             scenario.write(directory)
             count += 1

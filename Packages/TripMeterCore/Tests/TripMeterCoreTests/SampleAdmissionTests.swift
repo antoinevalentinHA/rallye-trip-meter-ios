@@ -144,6 +144,60 @@ struct SampleAdmissionTests {
         #expect(outcomes == Array(repeating: .staleLocation, count: 3) + Array(repeating: .measured, count: 5))
     }
 
+    @Test("A-5 : même reconnaissance quand le délai de livraison varie de 50 ms à 1,5 s")
+    func irregularDelivery() {
+        var random = SeededGenerator(41)
+        for _ in 0..<200 {
+            var admission = SampleAdmission()
+            let outcomes = (0..<6).map { second in
+                let dated = Int64(second) * 1_000
+                let delivered = dated + .random(in: 50...1_500, using: &random)
+                return admission.evaluate(
+                    fix(point(at: epoch - 60_000 + dated)), wallMillis: epoch + delivered, monotonicMillis: delivered
+                ).outcome
+            }
+            #expect(outcomes.last == .measured)
+        }
+    }
+
+    @Test("A-5 : iPhone en retard de quelques secondes, une position redonnée n'est pas prise pour un recul d'horloge")
+    func slightlyLateClock() {
+        var admission = SampleAdmission()
+        for second in 0..<20 {
+            let elapsed = Int64(second) * 1_000
+            let position = fix(point(at: epoch + 2_000 + elapsed))
+            var again = position
+            again.latitude += 1e-5
+            #expect(admission.evaluate(position, wallMillis: epoch + elapsed, monotonicMillis: elapsed).reset == nil)
+            #expect(admission.evaluate(again, wallMillis: epoch + elapsed + 300, monotonicMillis: elapsed + 300)
+                == .init(.nonMonotonicTimestamp))
+        }
+    }
+
+    @Test("A-4, A-5 : iPhone en avance, aucune position perdue à la reprise une fois l'écart connu", arguments: [Int64(1_000), 4_900])
+    func slightlyFastClock(shift: Int64) {
+        var admission = SampleAdmission()
+        func receive(dated: Int64, at now: Int64) -> AdmissionOutcome {
+            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + shift, monotonicMillis: now).outcome
+        }
+        for second in 0..<6 { _ = receive(dated: Int64(second) * 1_000, at: Int64(second) * 1_000 + 100) }
+        admission.beginMeasuring(atMonotonicMillis: 6_950)
+        #expect(receive(dated: 6_000, at: 7_000) == .staleLocation)
+        #expect(receive(dated: 7_000, at: 7_100) == .measured)
+    }
+
+    @Test("A-4, A-5 : iPhone en retard, une position en cache prise pour référence est remplacée")
+    func cachedReferenceIsReplaced() {
+        var admission = SampleAdmission()
+        admission.beginMeasuring(atMonotonicMillis: 0)
+        let cached = admission.evaluate(fix(point(at: epoch - 4_000)), wallMillis: epoch - 4_500, monotonicMillis: 0)
+        #expect(cached.outcome == .measured)
+        let live = admission.evaluate(fix(point(north: 100, at: epoch + 1_000)), wallMillis: epoch - 3_500, monotonicMillis: 1_000)
+        #expect(live.outcome == .measured && live.reset == .staleReference)
+        let next = admission.evaluate(fix(point(north: 125, at: epoch + 2_000)), wallMillis: epoch - 2_500, monotonicMillis: 2_000)
+        #expect(next.outcome == .measured && next.reset == nil)
+    }
+
     @Test("A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant")
     func staleFlowIsNotLive() {
         var admission = SampleAdmission()

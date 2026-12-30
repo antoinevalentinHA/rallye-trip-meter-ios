@@ -134,6 +134,36 @@ struct PersistenceTests {
         #expect(try calibration.load()?.perMille == 1_013)
     }
 
+    @Test("V-6 : une lecture qui échoue un instant n'autorise pas à écraser les compteurs")
+    func transientReadFailure() throws {
+        let url = try temporaryDirectory().appendingPathComponent("state.json")
+        let healthy = JSONFileStore<TripStateSnapshot>(url: url)
+        try healthy.save(snapshot)
+        let content = try Data(contentsOf: url)
+
+        try Data("illisible".utf8).write(to: url)
+        let store = JSONFileStore<TripStateSnapshot>(url: url)
+        #expect(throws: (any Error).self) { try store.load() }
+        try content.write(to: url) // le fichier redevient lisible
+        try store.save(.init(totalDistanceMeters: 0, partialDistanceMeters: 0, sessionState: .stopped))
+        #expect(try Data(contentsOf: url.appendingPathExtension("unreadable")) == content)
+        try store.save(snapshot)
+        #expect(!FileManager.default.fileExists(atPath: url.appendingPathExtension("unreadable-2").path))
+    }
+
+    @Test("V-6 : si la copie est impossible, rien n'est écrit et l'original reste en place")
+    func impossibleCopy() throws {
+        let url = try temporaryDirectory().appendingPathComponent("state.json")
+        try Data("illisible".utf8).write(to: url)
+        for name in ["unreadable"] + (2...99).map({ "unreadable-\($0)" }) {
+            try Data().write(to: url.appendingPathExtension(name))
+        }
+        let runtime = TripRuntime(store: JSONFileStore<TripStateSnapshot>(url: url), clock: ScriptedClock())
+        runtime.flush()
+        #expect(runtime.readout.hasPersistenceFailure)
+        #expect(try Data(contentsOf: url) == Data("illisible".utf8))
+    }
+
     @Test("Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé", arguments: [
         "", "{", "{\"version\":1}", "\u{0}\u{1}",
         "{\"version\":99,\"value\":{\"totalDistanceMeters\":1,\"partialDistanceMeters\":1,\"sessionState\":\"Paused\"}}",

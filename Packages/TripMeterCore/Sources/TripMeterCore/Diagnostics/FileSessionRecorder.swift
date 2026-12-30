@@ -27,13 +27,15 @@ public final class FileSessionRecorder: SessionRecorder {
 
     public func begin(startedAtMillis: Int64) {
         guard handle == nil else { return }
+        // Un journal repris après une erreur d'écriture reste incomplet jusqu'à STOP.
+        let isIncomplete = isInterrupted
         isInterrupted = true
         guard let url = try? archive.newLogURL(startedAtMillis: startedAtMillis),
               FileManager.default.createFile(atPath: url.path, contents: nil),
               let opened = try? open(url)
         else { return }
         handle = opened
-        isInterrupted = false
+        isInterrupted = isIncomplete
         let meta = TickLogMeta(commitHash: commitHash, device: device, startedAtMillis: startedAtMillis)
         pending = [TickLogJSONL.encode(meta: meta)]
         flush()

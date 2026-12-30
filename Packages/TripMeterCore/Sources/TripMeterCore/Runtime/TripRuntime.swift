@@ -22,7 +22,9 @@ public struct TripReadout: Equatable, Sendable {
     public var signal: GpsSignal
     /// La dernière sauvegarde a échoué.
     public var hasPersistenceFailure: Bool
-    public var incident: RestorationIncident?
+    public var incident: TripIncident?
+    /// La vitesse reçue ne permet pas de compter la distance avec certitude.
+    public var isDistanceUncertain: Bool
     public var isLogInterrupted: Bool
 
     public init(
@@ -32,7 +34,8 @@ public struct TripReadout: Equatable, Sendable {
         speedMetersPerSecond: Double? = 0.0,
         signal: GpsSignal = .unknown,
         hasPersistenceFailure: Bool = false,
-        incident: RestorationIncident? = nil,
+        incident: TripIncident? = nil,
+        isDistanceUncertain: Bool = false,
         isLogInterrupted: Bool = false
     ) {
         self.sessionState = sessionState
@@ -42,6 +45,7 @@ public struct TripReadout: Equatable, Sendable {
         self.signal = signal
         self.hasPersistenceFailure = hasPersistenceFailure
         self.incident = incident
+        self.isDistanceUncertain = isDistanceUncertain
         self.isLogInterrupted = isLogInterrupted
     }
 }
@@ -73,10 +77,12 @@ public final class TripRuntime {
     /// n'était pas encore confirmé. Le filtre les créditera d'un bloc : elles seront
     /// retirées du compteur remis à zéro.
     private var beforeReset = (partial: 0.0, total: 0.0)
+    /// Dernière position mesurée avant une rupture subie en route.
+    private var beforeGap: LocationSample?
     private var unreportedReset: ReferenceResetReason?
     private var lastTickAtMillis: Int64?
     private var hasPersistenceFailure = false
-    private var incident: RestorationIncident?
+    private var incident: TripIncident?
 
     public init(
         store: any ValueStore<TripStateSnapshot>,
@@ -106,6 +112,7 @@ public final class TripRuntime {
             signal: monitor.signal(atMillis: now),
             hasPersistenceFailure: hasPersistenceFailure,
             incident: incident,
+            isDistanceUncertain: state.sessionState == .running && monitor.isDistanceUncertain,
             isLogInterrupted: recorder?.isInterrupted ?? false
         )
     }
@@ -115,6 +122,8 @@ public final class TripRuntime {
     public func perform(_ command: TripCommand) {
         let previousSession = state.sessionState
         state = TripController.apply(command, to: state)
+        // L'équipage a la main. Seule une correction ne vaut pas reprise de session.
+        if [.sessionAction, .stop, .newRun].contains(command) || incident == .missingDistance { incident = nil }
         switch command {
         case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation
         case .resetTotal: beforeReset.total = distanceAwaitingConfirmation
@@ -122,7 +131,6 @@ public final class TripRuntime {
         default: break
         }
         if state.sessionState != previousSession { sessionDidChange(from: previousSession) }
-        if [.sessionAction, .stop, .newRun].contains(command) { incident = nil }
         persist()
     }
 
@@ -166,7 +174,9 @@ public final class TripRuntime {
         case .measured, .betweenSamples:
             if monitor.pollLoss(atMillis: now) { resetReference(.gpsLost) }
             if let reset = decision.reset { resetReference(reset) }
-            if let sample = decision.sample { monitor.didAdmit(sample, atMillis: now) }
+            if let sample = decision.sample {
+                monitor.didAdmit(sample, isMeasured: decision.outcome == .measured, atMillis: now)
+            }
         case .accuracyTooPoor, .invalidCoordinates:
             let accuracy = fix.horizontalAccuracy
             monitor.didRefuse(accuracyMeters: accuracy >= 0 && accuracy.isFinite ? accuracy : nil, atMillis: now)
@@ -204,6 +214,7 @@ public final class TripRuntime {
         // En pause, la position ne sert qu'au statut GPS : ni ancre, ni journal.
         guard state.sessionState == .running else { return }
         let previousTotal = state.totalDistanceMeters
+        let wasMoving = filterState.machineState == .moving
         let outcome = pipeline.process(
             sample: sample,
             gpsStatus: monitor.signal(atMillis: clock.monotonicMillis).loggedStatus,
@@ -215,18 +226,33 @@ public final class TripRuntime {
         if let sample {
             lastMeasured = sample
             if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
+            // En mouvement, une position aberrante emporte les segments qui l'entourent.
+            if hasMoved(since: beforeGap, to: sample) || (wasMoving && outcome.verdict == .rejectedImplausibleJump) {
+                reportMissingDistance()
+            }
+            beforeGap = nil
         }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,
             state.totalDistanceMeters - previousTotal, note)
     }
 
     /// Départ confirmé ou abandonné : retire du compteur remis à zéro ce qui avait été
-    /// parcouru avant la remise à zéro.
+    /// parcouru avant la remise à zéro. Les arrondis ne doivent jamais rendre un compteur
+    /// négatif (DE-02) : la sauvegarde serait refusée au lancement suivant.
     private func settleReset(credited: Double) {
-        state.partialDistanceMeters -= min(beforeReset.partial, credited)
-        state.totalDistanceMeters -= min(beforeReset.total, credited)
+        state.partialDistanceMeters = max(0.0, state.partialDistanceMeters - min(beforeReset.partial, credited))
+        state.totalDistanceMeters = max(0.0, state.totalDistanceMeters - min(beforeReset.total, credited))
         beforeReset = (0.0, 0.0)
     }
+
+    /// Vrai si l'écart entre les deux positions dépasse leur incertitude.
+    private func hasMoved(since start: LocationSample?, to end: LocationSample) -> Bool {
+        guard let start else { return false }
+        return Haversine.distanceMeters(from: start.point, to: end.point)
+            > (start.accuracyMeters ?? 0) + (end.accuracyMeters ?? 0)
+    }
+
+    private func reportMissingDistance() { incident = incident ?? .missingDistance }
 
     /// Relecture d'une position déjà traitée : aucun effet sur le filtre, y compris à
     /// l'arrêt où l'ancre est le centre et non le dernier échantillon.
@@ -238,6 +264,9 @@ public final class TripRuntime {
     /// Rompt la continuité de mesure : la prochaine position admise ne servira que de
     /// référence, aucune distance n'est rattrapée (I-12, DE-10 à DE-13, TC-16).
     private func resetReference(_ reason: ReferenceResetReason) {
+        beforeGap = reason.losesDistance ? beforeGap ?? lastMeasured : nil
+        // Un départ non confirmé est abandonné avec la référence.
+        if reason.losesDistance || reason == .resume, distanceAwaitingConfirmation > 0 { reportMissingDistance() }
         filterState = FilterState(
             machineState: reason.restartsMachine ? .stationary : filterState.machineState
         )

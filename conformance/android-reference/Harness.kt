@@ -120,8 +120,8 @@ private class IosRules(private val runtime: TripRuntime) {
         totalBeforeReset = 0.0
         val state = runtime.state
         stateField.set(runtime, state.copy(
-            partialDistanceMeters = state.partialDistanceMeters - partial,
-            totalDistanceMeters = state.totalDistanceMeters - total
+            partialDistanceMeters = maxOf(0.0, state.partialDistanceMeters - partial),
+            totalDistanceMeters = maxOf(0.0, state.totalDistanceMeters - total)
         ))
         return credited - total
     }
@@ -179,6 +179,7 @@ private fun trace(scenario: File, decisions: File?, output: File) {
                     if (rupture != "-") ios.breakReference(rupture)
                     else if (expected != null) ios.afterCommand(f[1])
                 }
+                "H" -> Unit // Android ne lit pas l'heure du téléphone pour mesurer.
                 "K" -> calibration = calibration.adjustedBy(f[1].toInt())
                 else -> error("Opération inconnue : $line")
             }

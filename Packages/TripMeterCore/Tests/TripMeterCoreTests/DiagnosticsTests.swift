@@ -296,6 +296,9 @@ struct TraceArchiveTests {
         recorder.open = { try FileHandle(forReadingFrom: $0) } // toute écriture y échoue
         recorder.begin(startedAtMillis: 0)
         #expect(recorder.isInterrupted)
+        recorder.open = { try FileHandle(forWritingTo: $0) }
+        recorder.begin(startedAtMillis: 1_000) // la reprise ouvre un second journal : le premier reste incomplet
+        #expect(recorder.isInterrupted)
         recorder.finish()
         #expect(!recorder.isInterrupted)
     }

@@ -60,6 +60,8 @@ public struct Scenario: Sendable {
         case silence(status: GpsStatus, arrivalMillis: Int64)
         case command(TripCommand)
         case calibrate(perMille: Int)
+        /// L'équipage change l'heure de l'iPhone.
+        case setClock(byMillis: Int64)
     }
 
     public let name: String
@@ -119,6 +121,7 @@ public struct Scenario: Sendable {
                 ))
             case "C": events.append(.command(try required(Self.commands[fields[1]])))
             case "K": events.append(.calibrate(perMille: try required(Int(fields[1]))))
+            case "H": events.append(.setClock(byMillis: try required(Int64(fields[1]))))
             default: throw ConformanceError(description: "Opération inconnue : \(line)")
             }
         }
