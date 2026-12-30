@@ -39,18 +39,22 @@ main_device() { simulator "RTM iPhone 16 Pro" iPhone-16-Pro; }
 small_device() { simulator "RTM iPhone SE" iPhone-SE-3rd-generation; }
 large_device() { simulator "RTM iPhone 16 Pro Max" iPhone-16-Pro-Max; }
 
-run_tests() { # nom, nombre minimal d'essais, simulateur, options xcodebuild
+run_app_tests() { # nom, nombre minimal d'essais, simulateur, cible
+    run_tests "$1" "$2" "$3" test-without-building -project RallyeTripMeter.xcodeproj \
+        -scheme RallyeTripMeter -only-testing:"$4"
+}
+
+run_tests() { # nom, nombre minimal d'essais, simulateur, action et options xcodebuild
     local name="$1" minimum="$2" device="$3" status
     shift 3
     # xcodebuild refuse d'écraser un résultat existant.
     rm -rf "${reports:?}/${name:?}.xcresult"
     set +e
-    xcodebuild test-without-building -project RallyeTripMeter.xcodeproj -scheme RallyeTripMeter \
-        -destination "id=$device" -derivedDataPath "$derived" \
-        -resultBundlePath "$reports/$name.xcresult" "$@" > "$reports/$name.log" 2>&1
+    xcodebuild "$@" -destination "id=$device" -derivedDataPath "$derived" \
+        -resultBundlePath "$reports/$name.xcresult" > "$reports/$name.log" 2>&1
     status=$?
     set -e
-    grep -E "error:|✘|✔ Test run|Executed|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
+    grep -E "error:|✘|✔ Test run|Executed|DIAGNOSTIC|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
     # Un échec de lancement ne contient aucune de ces lignes : montrer la fin du journal.
     [[ $status -eq 0 ]] || tail -30 "$reports/$name.log"
     # Une sélection vide réussit sans rien exécuter : le nombre d'essais est donc exigé.
@@ -85,8 +89,13 @@ compiler-iphone)
     /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :MinimumOSVersion" "$app/Info.plist"
     ;;
 unitaires)
-    run_tests unitaires 140 "$(main_device)" \
-        -only-testing:TripMeterCoreTests -only-testing:RallyeTripMeterTests
+    device="$(main_device)"
+    status=0
+    run_app_tests application 20 "$device" RallyeTripMeterTests || status=$?
+    # xcodebuild ne sait pas lancer les tests d'un paquet depuis le schéma d'un projet.
+    cd Packages/TripMeterCore
+    run_tests coeur 140 "$device" test -scheme TripMeterCore-Package || status=$?
+    exit "$status"
     ;;
 interface)
     device="$(main_device)"
@@ -94,14 +103,14 @@ interface)
     # 111 km plein nord : le trajet ne s'achève pas pendant la campagne.
     xcrun simctl location "$device" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
     status=0
-    run_tests interface 5 "$device" -only-testing:RallyeTripMeterUITests || status=$?
+    run_app_tests interface 5 "$device" RallyeTripMeterUITests || status=$?
     xcrun simctl location "$device" clear
     exit "$status"
     ;;
 petit | grand)
     if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
     xcrun simctl bootstatus "$device" -b > /dev/null
-    run_tests "disposition-$1" 1 "$device" -only-testing:RallyeTripMeterUITests/TripUITests/test4_Disposition
+    run_app_tests "disposition-$1" 1 "$device" RallyeTripMeterUITests/TripUITests/test4_Disposition
     ;;
 captures)
     mkdir -p "$reports/captures"

@@ -57,8 +57,21 @@ final class TripUITests: XCTestCase {
 
     private func pause(_ seconds: TimeInterval) { RunLoop.current.run(until: .now.addingTimeInterval(seconds)) }
 
+    /// Une cible hors d'atteinte est un défaut : dire laquelle, et ce qu'il y a à l'écran.
+    private func press(_ target: XCUIElement) {
+        let limit = Date.now.addingTimeInterval(5)
+        while !target.isHittable, Date.now < limit { pause(0.25) }
+        guard !target.isHittable else { return target.tap() }
+        capture("cible-hors-d-atteinte")
+        for item in app.descendants(matching: .any).allElementsBoundByIndex where !item.identifier.isEmpty {
+            print("DIAGNOSTIC \(item.elementType.rawValue) \(item.identifier) \(item.frame) touchable=\(item.isHittable)")
+        }
+        print("DIAGNOSTIC état \(app.state.rawValue), alertes système \(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count)")
+        XCTFail("Non touchable : \(target)")
+    }
+
     private func choose(_ item: String) {
-        element("options").tap()
+        press(element("options"))
         let button = app.buttons[item].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 3), "Option absente : \(item)")
         button.tap()
@@ -168,7 +181,7 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("partial") - meters("total") - before, 100, accuracy: 25)
 
         // Le menu reste ouvert et utilisable pendant que les compteurs défilent.
-        element("options").tap()
+        press(element("options"))
         let resetTotal = app.buttons["Réinitialiser total"].firstMatch
         XCTAssertTrue(resetTotal.waitForExistence(timeout: 3))
         pause(5)
@@ -196,7 +209,7 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
         capture("paysage-pause")
         rotate(.portrait)
-        element("options").tap()
+        press(element("options"))
         XCTAssertTrue(app.buttons["Traces"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Traces"].firstMatch.isEnabled)
         capture("options")

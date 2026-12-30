@@ -33,17 +33,6 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "TripMeterCoreTests"
-               BuildableName = "TripMeterCoreTests"
-               BlueprintName = "TripMeterCoreTests"
-               ReferencedContainer = "container:Packages/TripMeterCore">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
                BlueprintIdentifier = "52544D00000000000000001D"
                BuildableName = "RallyeTripMeterTests.xctest"
                BlueprintName = "RallyeTripMeterTests"
