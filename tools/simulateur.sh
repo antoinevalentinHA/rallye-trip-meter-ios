@@ -8,7 +8,7 @@
 #   tools/simulateur.sh compiler-iphone  Release arm64, sans signature (preuve de compilation)
 #   tools/simulateur.sh unitaires        cœur, banc de conformité et tests hébergés
 #   tools/simulateur.sh interface        parcours réels, position simulée à 15 m/s
-#   tools/simulateur.sh dispositions     petit et grand iPhone, portrait et paysage
+#   tools/simulateur.sh petit | grand    disposition sur petit et grand iPhone, portrait et paysage
 #   tools/simulateur.sh captures         extrait les captures des résultats
 #
 # Résultats dans reports/ (jamais versionné).
@@ -98,15 +98,10 @@ interface)
     xcrun simctl location "$device" clear
     exit "$status"
     ;;
-dispositions)
-    status=0
-    for device in "$(small_device)" "$(large_device)"; do
-        xcrun simctl bootstatus "$device" -b > /dev/null
-        run_tests "disposition-$device" 1 "$device" \
-            -only-testing:RallyeTripMeterUITests/TripUITests/test4_Disposition || status=$?
-        xcrun simctl shutdown "$device"
-    done
-    exit "$status"
+petit | grand)
+    if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
+    xcrun simctl bootstatus "$device" -b > /dev/null
+    run_tests "disposition-$1" 1 "$device" -only-testing:RallyeTripMeterUITests/TripUITests/test4_Disposition
     ;;
 captures)
     mkdir -p "$reports/captures"

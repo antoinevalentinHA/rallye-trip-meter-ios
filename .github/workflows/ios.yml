@@ -26,32 +26,42 @@ concurrency:
 
 jobs:
   simulateur:
-    name: Compilation, tests et captures (macOS)
+    name: ${{ matrix.nom }}
     # Mac Intel : le 30 décembre 2026, les exécuteurs arm64 (macos-15) n'étaient pas
     # attribués, faute de capacité. L'application compilée pour iPhone reste arm64.
     runs-on: macos-15-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - campagne: unitaires
+            nom: Tests du cœur, conformité et application sur iOS
+          - campagne: interface
+            nom: Parcours sur simulateur
+          - campagne: petit
+            nom: Disposition sur petit iPhone
+          - campagne: grand
+            nom: Disposition sur grand iPhone
+          - campagne: iphone
+            nom: Compilation pour iPhone (non signée) et banc sur macOS
     steps:
       - uses: actions/checkout@v4
       - name: Compiler pour simulateur
+        if: ${{ matrix.campagne != 'iphone' }}
         run: tools/simulateur.sh compiler
-      - name: Tests du cœur, conformité et application sur iOS
-        id: unitaires
-        run: tools/simulateur.sh unitaires
-      - name: Parcours sur simulateur
-        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
-        run: tools/simulateur.sh interface
-      - name: Petit et grand iPhone
-        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
-        run: tools/simulateur.sh dispositions
+      - name: ${{ matrix.nom }}
+        if: ${{ matrix.campagne != 'iphone' }}
+        id: essais
+        run: tools/simulateur.sh ${{ matrix.campagne }}
       - name: Extraire les captures
-        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.essais.outcome != 'skipped' && matrix.campagne != 'unitaires' && matrix.campagne != 'iphone' }}
         run: tools/simulateur.sh captures
       - name: Compiler pour iPhone (Release, non signé)
-        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        if: ${{ matrix.campagne == 'iphone' }}
         run: tools/simulateur.sh compiler-iphone
       - name: Banc de conformité sur la bibliothèque mathématique d'Apple
-        if: ${{ !cancelled() && steps.unitaires.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.campagne == 'iphone' }}
         run: |
           swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance \
             --report reports/conformite-macos.md
@@ -59,7 +69,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: qualification-ios
+          name: qualification-${{ matrix.campagne }}
           path: |
             reports/
             !reports/*.xcresult
@@ -68,7 +78,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: ${{ failure() }}
         with:
-          name: xcresult
+          name: xcresult-${{ matrix.campagne }}
           path: reports/*.xcresult
           retention-days: 7
           if-no-files-found: ignore
@@ -86,7 +96,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: qualification-ios
+          pattern: qualification-*
+          merge-multiple: true
           path: qualification
       - name: Pousser la branche captures
         env:

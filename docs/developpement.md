@@ -40,7 +40,7 @@ Xcode 16 ou plus.
 tools/simulateur.sh compiler      # d'abord
 tools/simulateur.sh unitaires     # cœur, conformité et modèle de l'application, sur iOS
 tools/simulateur.sh interface     # parcours réels, position simulée à 15 m/s
-tools/simulateur.sh dispositions  # petit et grand iPhone
+tools/simulateur.sh petit         # disposition sur petit iPhone ; « grand » pour le grand
 tools/simulateur.sh captures      # images dans reports/captures/
 ```
 
