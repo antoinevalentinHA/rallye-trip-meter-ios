@@ -39,6 +39,34 @@ main_device() { simulator "RTM iPhone 16 Pro" iPhone-16-Pro; }
 small_device() { simulator "RTM iPhone SE" iPhone-SE-3rd-generation; }
 large_device() { simulator "RTM iPhone 16 Pro Max" iPhone-16-Pro-Max; }
 
+# 111 km plein nord, à 15 m/s : le trajet ne s'achève pas pendant la campagne.
+start_route() { # simulateur
+    xcrun simctl location "$1" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
+}
+
+# Journaux écrits par l'application pendant les essais : ce que Core Location a livré.
+collect_logs() { # simulateur
+    local data
+    data="$(xcrun simctl get_app_container "$1" fr.arsenal.rallyetripmeter data)"
+    mkdir -p "$reports/journaux"
+    find "$data/Documents" "$data/Library/Application Support" -name "*.jsonl" -exec cp {} "$reports/journaux/" \;
+    python3 - "$reports/journaux" <<'PY'
+import collections, json, sys
+from pathlib import Path
+
+for path in sorted(Path(sys.argv[1]).glob("*.jsonl")):
+    ticks = [t for t in map(json.loads, path.read_text().splitlines()) if t["type"] == "tick"]
+    if not ticks:
+        continue
+    last = ticks[-1]
+    print(f"{path.name} : {last['tick_elapsed_ms'] / 1000:.0f} s, total {last['total_m']:.0f} m")
+    print("  positions :", dict(collections.Counter(str(t.get("ios_admission")) for t in ticks)))
+    print("  verdicts  :", dict(collections.Counter(str(t["verdict"]) for t in ticks)))
+    for tick in ticks[:3]:
+        print("  ", {k: v for k, v in tick.items() if v is not None and k not in ("v", "type")})
+PY
+}
+
 run_app_tests() { # nom, nombre minimal d'essais, simulateur, cible
     run_tests "$1" "$2" "$3" test-without-building -project RallyeTripMeter.xcodeproj \
         -scheme RallyeTripMeter -only-testing:"$4"
@@ -99,18 +127,44 @@ unitaires)
     ;;
 interface)
     device="$(main_device)"
-    xcrun simctl bootstatus "$device" -b
-    # 111 km plein nord : le trajet ne s'achève pas pendant la campagne.
-    xcrun simctl location "$device" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
+    xcrun simctl bootstatus "$device" -b > /dev/null
+    rm -f "$reports/interface.log"
+    # Ouvrir une session d'essais arrête le trajet simulé : il part avec le premier essai.
+    (
+        until grep -qs "Test Case .* started" "$reports/interface.log"; do sleep 1; done
+        start_route "$device"
+    ) &
+    route=$!
     status=0
     run_app_tests interface 5 "$device" RallyeTripMeterUITests || status=$?
+    kill "$route" 2> /dev/null || true
     xcrun simctl location "$device" clear
+    collect_logs "$device" || true
     exit "$status"
     ;;
 petit | grand)
     if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
     xcrun simctl bootstatus "$device" -b > /dev/null
     run_app_tests "disposition-$1" 1 "$device" RallyeTripMeterUITests/TripUITests/test4_Disposition
+    ;;
+sonde)
+    device="$(large_device)"
+    scheme=RallyeTripMeter.xcodeproj/xcshareddata/xcschemes/RallyeTripMeter.xcscheme
+    for mode in avant pendant schema; do
+        xcrun simctl uninstall "$device" fr.arsenal.rallyetripmeter || true
+        xcrun simctl location "$device" clear
+        rm -rf "${reports:?}/journaux"
+        [[ $mode != schema ]] || sed -i '' 's/allowLocationSimulation = "YES"/allowLocationSimulation = "NO"/' "$scheme"
+        if [[ $mode == pendant ]]; then
+            ( until grep -qs "Test Case .* started" "$reports/sonde-$mode.log"; do sleep 1; done; start_route "$device" ) &
+        else
+            start_route "$device"
+        fi
+        run_app_tests "sonde-$mode" 1 "$device" RallyeTripMeterUITests/TripUITests/test2_ArrierePlanEtFermeture \
+            > /dev/null 2>&1 && echo "SONDE $mode : réussie" || echo "SONDE $mode : échec"
+        grep -E "TripUITests.swift:[0-9]+: error" "$reports/sonde-$mode.log" | sort -u | head -3 || true
+        collect_logs "$device" || true
+    done
     ;;
 captures)
     mkdir -p "$reports/captures"

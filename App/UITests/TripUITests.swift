@@ -50,7 +50,10 @@ final class TripUITests: XCTestCase {
     private func wait(_ timeout: TimeInterval, _ what: String, until condition: () -> Bool) {
         let limit = Date.now.addingTimeInterval(timeout)
         while !condition() {
-            guard Date.now < limit else { return XCTFail("Délai dépassé : \(what)") }
+            guard Date.now < limit else {
+                capture("delai-depasse")
+                return XCTFail("Délai dépassé : \(what)")
+            }
             RunLoop.current.run(until: .now.addingTimeInterval(0.25))
         }
     }
