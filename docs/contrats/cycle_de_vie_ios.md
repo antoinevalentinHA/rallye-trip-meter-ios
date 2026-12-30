@@ -32,7 +32,7 @@ Sessions, sauvegarde et fichiers face aux règles d'iOS. Code : `App/Sources/App
 
 **V-5.** Chaque écriture remplace le fichier d'un seul coup : une coupure laisse l'ancienne ou la nouvelle version, jamais un mélange.
 
-**V-6.** Un fichier illisible, ou écrit par une version inconnue, est renommé en `.unreadable` : il n'est ni écrasé ni effacé. Les compteurs repartent de zéro et « SAUVEGARDE ILLISIBLE » s'affiche, ou « CALIBRATION ILLISIBLE » pour le coefficient.
+**V-6.** Un fichier que l'application n'a pas pu lire au lancement, ou écrit par une version inconnue, est copié en `.unreadable` avant toute écriture. Si la copie échoue, rien n'est écrit et « ERREUR SAUVEGARDE » s'affiche. Les compteurs repartent de zéro et « SAUVEGARDE ILLISIBLE » s'affiche, ou « CALIBRATION ILLISIBLE » pour le coefficient.
 
 **V-7.** Un échec d'écriture ne modifie jamais les compteurs affichés. « ERREUR SAUVEGARDE » reste affiché et l'écriture est retentée au plus tard 5 s après, en session active.
 
@@ -42,7 +42,7 @@ Sessions, sauvegarde et fichiers face aux règles d'iOS. Code : `App/Sources/App
 - Les lignes sont écrites par groupes de 30, à chaque pause et quand l'application quitte l'écran. Une fermeture brutale en perd donc au plus une trentaine ; les compteurs, eux, suivent V-4.
 - Le journal et sa trace GPX ne deviennent visibles qu'une fois la session arrêtée. C'est l'« interdiction ferme » du contrat fonctionnel.
 - Après une fermeture brutale, le journal est publié à l'arrêt de la session, ou au lancement suivant si elle est déjà arrêtée. Une dernière ligne coupée est ignorée. Une publication impossible est signalée dans **Traces** et retentée au lancement suivant.
-- Si l'écriture du journal échoue, la mesure continue et « JOURNAL INTERROMPU » s'affiche.
+- Si l'écriture du journal échoue, la mesure continue et « JOURNAL INTERROMPU » s'affiche jusqu'à l'arrêt, même si une reprise ouvre un nouveau journal.
 - iOS ajoute des clés au format, comme la règle C2 l'autorise. Le code Android relit ces fichiers sans erreur.
 
 | Clé | Contenu |
@@ -56,4 +56,4 @@ Sessions, sauvegarde et fichiers face aux règles d'iOS. Code : `App/Sources/App
 
 ## 4. Confidentialité
 
-Les positions restent sur l'iPhone. L'application n'utilise pas le réseau et exclut les journaux et les traces de la sauvegarde iCloud. L'utilisateur seul peut exporter une trace. L'application n'en efface aucune : il les supprime dans Fichiers. Une session de 10 h occupe environ 16 Mo.
+Les positions restent sur l'iPhone. L'application n'utilise pas le réseau et exclut les journaux et les traces de la sauvegarde iCloud. L'utilisateur seul peut exporter une trace. L'application n'en efface aucune : il les supprime dans Fichiers. Une session de 10 h occupe environ 25 Mo.

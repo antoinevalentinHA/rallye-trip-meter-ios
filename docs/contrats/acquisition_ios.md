@@ -53,23 +53,30 @@ Chaque position passe ces contrôles, dans cet ordre, avant d'atteindre le filtr
 
 **A-4.** Core Location rejoue souvent sa dernière position connue au démarrage. Datée d'avant START ou REPRISE, elle n'est jamais comptée, même récente.
 
-**A-5.** L'heure de l'iPhone n'est pas fiable : un équipage la règle parfois sur l'heure officielle du rallye.
-- Si les positions paraissent toutes périmées mais que leurs dates avancent régulièrement, l'écart est reconnu en 3 s puis compensé.
-- Une position en cache ou un lot livré en retard n'ont pas ces dates régulières et restent refusés.
-- Si l'heure recule en route, la position suivante devient la nouvelle référence : le compteur ne se fige pas.
+**A-5.** L'heure de l'iPhone n'est pas fiable : un équipage la règle parfois sur l'heure officielle du rallye. L'application estime l'écart avec l'heure des positions, et s'en sert pour juger leur âge.
+- L'écart part de zéro à START et suit la position livrée le plus vite, car aucune ne précède sa date. Une position qui paraît venir du futur le relève aussitôt. Toutes les 5 s, il est recalculé sur les positions reçues depuis le calcul précédent.
+- Au-delà de 5 s d'écart, toutes les positions paraissent périmées. Le flux est reconnu vivant si, pendant 3 s, ses dates avancent au rythme du temps écoulé, à 1,5 s près, sans silence de plus de 5 s. Une position en cache ou un lot livré en retard ne remplissent pas cette condition.
+- Si l'heure recule en route, la dernière position admise paraît dater de plus d'une seconde dans le futur. La suivante devient alors la nouvelle référence : le compteur ne se fige pas.
+- Si l'écart corrigé révèle que la référence datait d'avant START ou REPRISE, la position suivante la remplace.
+- Au premier départ, si l'iPhone avance de quelques secondes, les positions reçues pendant ces quelques secondes sont refusées.
 
-**A-9.** Le filtre ne reçoit jamais plus d'une position par 900 ms. Il a été réglé sur des positions espacées d'une seconde. À 2 Hz, il prendrait une marche rapide pour du surplace et perdrait 21 % de la distance (essai T10).
+**A-9.** Le filtre ne reçoit jamais plus d'une position par 900 ms. Il a été réglé sur des positions espacées d'une seconde. À 2 Hz, il prendrait une marche rapide pour du surplace et perdrait 21 % de la distance (essai T10). Si l'iPhone livre plus d'une position par seconde, la vitesse sous laquelle rien n'est compté passe de 1,4 à 1,56 m/s.
 
 ## 5. Ruptures de référence
 
 | Cause | Machine à états | Distance |
 |---|---|---|
 | Départ d'une session | repart à l'arrêt | rien n'est rattrapé |
-| Reprise, trou de plus de 10 s, perte du GPS, changement d'heure, nouveau parcours | conservée | rien n'est rattrapé |
+| Reprise, trou de plus de 10 s, perte du GPS, changement d'heure, référence trop ancienne (A-5), nouveau parcours | conservée | rien n'est rattrapé |
 
 La machine est conservée à la reprise, comme sur Android : la remettre à l'arrêt ferait attendre 8 positions à un véhicule qui roule déjà.
 
 **A-6.** Après une rupture, la première position admise ne sert que de référence.
+
+**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. C'est le cas :
+- si le véhicule a bougé, au-delà de l'incertitude des deux positions, pendant un trou, une perte du GPS ou un changement d'heure ;
+- si l'une de ces ruptures, ou une pause, interrompt un départ non encore confirmé ;
+- si une position aberrante fait rejeter un segment en mouvement.
 
 ## 6. Surveillance
 
@@ -79,12 +86,14 @@ La perte du signal se constate sur une horloge monotone, qui avance aussi pendan
 |---|---|
 | GPS RECHERCHE | aucune position exploitable depuis le début |
 | GPS OK | précision de 15 m ou mieux |
-| GPS DÉGRADÉ | précision entre 15 et 30 m, ou aucune vitesse fournie depuis plus de 5 s |
+| GPS DÉGRADÉ | précision entre 15 et 30 m, ou au moins 2 des 10 dernières positions mesurées sans vitesse |
 | GPS INVALIDE | dernière position refusée pour sa précision ou ses coordonnées, et aucune bonne position depuis plus de 3 s |
 | GPS PERDU | aucune position exploitable depuis plus de 10 s |
 
-Sans vitesse, le filtre exige un déplacement supérieur à l'incertitude de la position : il compte moins à basse vitesse. D'où le statut DÉGRADÉ.
+Sans vitesse, le filtre exige un déplacement supérieur à l'incertitude de la position. À 50 km/h et 15 m de précision, il ne compte presque plus rien. D'où le statut DÉGRADÉ.
 
 **A-7.** En session active, dès que le GPS n'est ni OK ni DÉGRADÉ, l'écran annonce « DISTANCE NON MESURÉE ».
 
 **A-8.** Au-delà de 3 s sans position admise, la vitesse affichée est « — », pas la dernière connue.
+
+**A-11.** « DISTANCE INCERTAINE » s'affiche quand la vitesse reçue ne permet pas au filtre de distinguer un arrêt d'un déplacement lent : au moins 2 des 10 dernières positions mesurées n'ont pas de vitesse, ou au moins 4 en ont une comprise entre 0,5 et 1,56 m/s. Le filtre peut alors sous-compter ou, à l'arrêt, inventer une distance ([batterie T1 à T10](../conformite/batterie_t1_t10.md)). Sur les sept enregistrements réels en voiture, l'alerte occupe 0 à 6 % du temps, lors de passages au pas ; sur les deux marches lentes, réellement sous-comptées, plus de 80 %.

@@ -17,7 +17,7 @@ Ce qui distingue l'application iOS du code Android de référence, et pourquoi. 
 | D-10 | TD-11 | Écran allumé en session active seulement | Aussi en pause |
 | D-11 | DE-24, TD-12 | Dernière vitesse conservée à l'écran | 0 en pause et à l'arrêt, 0 sous 0,5 m/s, « — » si inconnue ou vieille de plus de 3 s |
 | D-12 | Contrat fonctionnel §4.3, TripState §2 | Corrections du partiel désactivées à l'arrêt | Actives dans tous les états |
-| D-13 | I-06, contrat fonctionnel §4.2 | Partiel remis à zéro pendant les huit premières secondes d'un départ : la distance déjà parcourue revient quand le départ est confirmé (+75 m à 45 km/h) | Cette distance est retirée du compteur remis à zéro |
+| D-13 | I-06, contrat fonctionnel §4.2 | Partiel remis à zéro pendant les huit premières secondes d'un départ : la distance déjà parcourue revient quand le départ est confirmé (+75 m à 45 km/h) | Cette distance est retirée du compteur remis à zéro. Les 15 premiers mètres, que le filtre ne distingue pas d'une dérive, ne le sont pas : jusqu'à 24 m de trop à vive allure. |
 | D-01 | I-02 | Une coordonnée extrême peut produire une distance non finie, qui contaminerait le compteur | Segment rejeté |
 
 D-04 a un effet visible sur un journal réel, la marche du 15 juin 2026 (référence 784 m). Sa première position date de 11 minutes avant le début de l'enregistrement. Android compte 257 m en ligne droite entre cette position et la première reçue en direct. Son écran affichait 799,9 m ; le journal rejoué donne 787,7 m. Sans ce segment, iOS affiche 540,6 m. L'accord apparent avec la référence ne démontre donc pas la précision du filtre à la marche : il masque un sous-comptage d'environ 31 %.
@@ -53,6 +53,7 @@ D-04 a un effet visible sur un journal réel, la marche du 15 juin 2026 (référ
 | D-39 | Position approximative acceptée | Refusée (A-1) |
 | D-40 | Écran rafraîchi une fois par seconde | Trois fois, comme le demande TD-21 |
 | D-41 | Pas d'alerte de sauvegarde, de journal, de signal dégradé ni de distance non mesurée | Bandeau d'alerte unique, la plus grave d'abord |
+| D-42 | Une distance perdue en route, ou comptée sans vitesse fiable, s'affiche comme les autres | « DISTANCE INCOMPLÈTE » (A-10) et « DISTANCE INCERTAINE » (A-11). Le calcul est inchangé : l'écran dit seulement quand ne pas s'y fier. |
 
 ### Écarts de présentation avec TripDisplay
 

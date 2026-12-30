@@ -51,6 +51,8 @@ run_tests() { # nom, nombre minimal d'essais, simulateur, options xcodebuild
     status=$?
     set -e
     grep -E "error:|✘|✔ Test run|Executed|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
+    # Un échec de lancement ne contient aucune de ces lignes : montrer la fin du journal.
+    [[ $status -eq 0 ]] || tail -30 "$reports/$name.log"
     # Une sélection vide réussit sans rien exécuter : le nombre d'essais est donc exigé.
     xcrun xcresulttool get test-results summary --path "$reports/$name.xcresult" --compact \
         > "$reports/$name.json" || return 1

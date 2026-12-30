@@ -49,6 +49,8 @@ final class FakeLocationSource: LocationSource {
 final class FakeClock: RuntimeClock {
     var wallMillis = Int64(Date.now.timeIntervalSince1970 * 1000)
     var monotonicMillis: Int64 = 1_000_000
+    /// Distance parcourue par le véhicule simulé.
+    var traveledMeters = 0.0
 
     func advance(byMillis step: Int64) {
         wallMillis += step
@@ -76,13 +78,14 @@ struct AppModelTests {
         return (AppModel(source: source, storage: storage, clock: clock), source)
     }
 
-    /// Une position par seconde, à 25 m/s.
-    func drive(_ source: FakeLocationSource, fixes: Int) {
-        for index in 0..<fixes {
+    /// Une position par seconde, plein nord.
+    func drive(_ source: FakeLocationSource, fixes: Int, speed: Double = 25) {
+        for _ in 0..<fixes {
             clock.advance(byMillis: 1000)
+            clock.traveledMeters += speed
             source.onFix?(RawLocationFix(
-                latitude: 44.86 + Double(index) * 25 / 111_194.9, longitude: -0.56,
-                timestampMillis: clock.wallMillis, horizontalAccuracy: 5, speed: 25, speedAccuracy: 1
+                latitude: 44.86 + clock.traveledMeters / 111_194.9, longitude: -0.56,
+                timestampMillis: clock.wallMillis, horizontalAccuracy: 5, speed: speed, speedAccuracy: 1
             ))
         }
     }
@@ -244,6 +247,24 @@ struct AppModelTests {
         try await refresh()
         #expect(!relaunched.hasPersistenceFailure)
         #expect(relaunched.readout.isLogInterrupted)
+    }
+
+    @Test("A-10, A-11 : distance perdue ou douteuse annoncée à l'écran")
+    func unreliableDistance() async throws {
+        model.perform(.sessionAction)
+        drive(source, fixes: 12, speed: 1)
+        try await refresh()
+        #expect(Notice(model) == .uncertainDistance)
+        drive(source, fixes: 20)
+        try await refresh()
+        #expect(Notice(model) == nil)
+        clock.advance(byMillis: 30_000)
+        clock.traveledMeters += 750
+        drive(source, fixes: 2)
+        try await refresh()
+        #expect(Notice(model) == .missingDistance)
+        model.perform(.adjustPartialPlus100)
+        #expect(Notice(model) == nil)
     }
 
     @Test("Compteurs illisibles : zéro, et une alerte jusqu'à la prochaine session")

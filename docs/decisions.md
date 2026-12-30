@@ -16,6 +16,8 @@ Les traces attendues viennent du Kotlin d'origine, compilé sans modification au
 
 Pour l'application complète, aucun code Android ne peut servir de modèle : ses règles d'acquisition n'y sont pas. Un second programme, en Python, les applique d'après le contrat, et le code Android calcule les distances. Une première version du banc demandait à l'application elle-même d'expliquer ses écarts ; elle ne pouvait pas échouer.
 
+Le programme Python et l'application partagent le même contrat, donc ses erreurs. Des sorties simulées sont comparées à la distance vraie pour trouver celles-là (`TruthTests`).
+
 ## 4. `CLLocationManager` plutôt que `CLLocationUpdate`
 
 L'interface à délégué donne la précision, le mode d'arrière-plan et la suspension automatique, réglage par réglage. À revoir si Apple la déprécie.
@@ -47,3 +49,7 @@ Chaque règle critique est violée à dessein par `tools/mutation.py`. Un test q
 ## 11. Exécuteur macOS Intel
 
 Le 30 décembre 2026, GitHub n'attribuait pas d'exécuteur macOS arm64 au dépôt, faute de capacité. La chaîne iOS utilise donc `macos-15-intel`. Le simulateur y tourne en x86_64 ; l'application compilée pour iPhone reste arm64. À revoir quand GitHub retirera ces machines.
+
+## 12. Dire quand la distance n'est pas fiable
+
+Le filtre est commun aux deux applications : iOS ne le corrige pas. Mais il sait quand ses conditions d'emploi ne sont pas réunies, et l'écran le dit : « DISTANCE NON MESURÉE », « DISTANCE INCOMPLÈTE » ou « DISTANCE INCERTAINE ». Les seuils sont ceux du filtre lui-même, pas des valeurs réglées sur les enregistrements.

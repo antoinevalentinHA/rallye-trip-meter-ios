@@ -25,7 +25,7 @@ Il faut un Mac avec Xcode et un compte Apple : [procédure](docs/installation.md
 
 ## Comment la mesure est vérifiée
 
-Le même parcours doit donner la même distance sur Android et sur iOS. En CI, le code Android d'origine est compilé et exécuté sur 61 scénarios, dont 11 enregistrements réels, puis chaque décision est comparée à celle du code Swift : [résultats](docs/conformite/resultats.md).
+Le même parcours doit donner la même distance sur Android et sur iOS. En CI, le code Android d'origine est compilé et exécuté sur 81 scénarios, dont 11 enregistrements réels, puis chaque décision est comparée à celle du code Swift : [résultats](docs/conformite/resultats.md).
 
 Cette équivalence ne dit rien de l'exactitude. Deux limites sont déjà connues : la marche lente est sous-comptée, et un véhicule arrêté peut compter si le GPS fournit une vitesse fausse. [Toutes les limites](docs/ETAT.md#limites-connues).
 

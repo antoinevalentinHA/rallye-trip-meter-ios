@@ -41,11 +41,13 @@ Part des arrêts de 10 minutes qui comptent plus de 5 m, sur 300 tirages par cas
 
 Le premier scénario de cette batterie n'utilisait qu'un tirage, favorable, et concluait « satisfait » à tort.
 
+Dans ces deux cas, l'application iOS affiche « DISTANCE INCERTAINE » pendant 99 % du temps (A-11). Elle n'empêche pas l'erreur, elle la signale.
+
 Ces bruits sont des hypothèses. Les deux enregistrements réels à l'arrêt comptent 0 m, avec une vitesse nulle. Ce que fait un iPhone garé sous un pont ou entre deux immeubles reste à constater : essais A16 et B du [protocole](../validation/protocole_terrain.md). À l'arrêt prolongé, touchez PAUSE.
 
 ## Les autres écarts
 
-**T4.** En mouvement, le filtre rejette tout segment plus court que 1,4 m, et l'ancre avance malgré tout (I-AVANCE-MOUV). À 1 Hz, la distance se perd donc sous 5 km/h environ. Le corriger changerait le moteur commun : ce serait une évolution des deux applications, pas un portage.
+**T4.** En mouvement, le filtre rejette tout segment plus court que 1,4 m, et l'ancre avance malgré tout (I-AVANCE-MOUV). À 1 Hz, la distance se perd donc sous 5 km/h environ ; iOS affiche alors « DISTANCE INCERTAINE ». Le corriger changerait le moteur commun : ce serait une évolution des deux applications, pas un portage.
 
 **T6 bis.** Le premier point, à 40 m, sert de centre. La convergence passe alors pour un départ. iOS refuse les points à plus de 30 m de précision, ce qui réduit l'erreur sans l'annuler.
 

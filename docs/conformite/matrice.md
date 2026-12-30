@@ -120,14 +120,16 @@ Ces exigences n'ont pas d'identifiant dans le contrat d'origine.
 | A-2 | Démontré | « l'acquisition suit la session » |
 | A-3 | Démontré | « une position refusée ne devient jamais la référence temporelle » |
 | A-4 | Démontré | « A-4, TC-15 » |
-| A-5 | Démontré | « A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS », « A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant » |
+| A-5 | Démontré | « A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS », « A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant », « A-5 : iPhone en retard de quelques secondes », « A-4, A-5 : iPhone en avance ». Six scénarios du banc changent l'heure. |
 | A-6 | Démontré | « T7a, DE-11, DE-12, DE-13 », « M4, I-12 » |
 | A-7 | Démontré | « Une distance figée faute de GPS est annoncée comme non mesurée » |
 | A-8 | Démontré | « absente si inconnue ou périmée » |
 | A-9 | Démontré | « A-9 : la distance ne dépend pas du nombre de positions livrées par seconde » |
+| A-10 | Démontré | « A-10 : une distance roulée sans signal reste annoncée », « Aucune distance perdue ou inventée sans que l'écran le dise » |
+| A-11 | Démontré | « A-11 : quatre vitesses entre l'arrêt et 1,56 m/s sur dix », « A-11 : l'alerte accompagne les vrais trajets sous-comptés » |
 | V-1, V-2 | Démontré | « une session active interrompue revient en pause » |
 | V-3 | Terrain | Voir TD-11 |
 | V-4 | Démontré | « toute commande est écrite aussitôt », « une coupure ne perd jamais plus de 5 s ». L'appel à `saveNow` quand l'application quitte l'écran est relu, sans test dédié. |
 | V-5 | Structure | Écriture atomique de Foundation |
-| V-6 | Démontré | « Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé » |
+| V-6 | Démontré | « Fichier illisible : signalé d'un lancement à l'autre, mis de côté, jamais effacé », « V-6 : une lecture qui échoue un instant », « V-6 : si la copie est impossible » |
 | V-7 | Démontré | « un échec d'écriture est signalé et ne modifie pas la mesure » |

@@ -19,16 +19,18 @@ Réception GPS réelle, écran verrouillé, consommation, chaleur, lecture en pl
 
 **Mesure, communes à Android**
 
-- **Un véhicule arrêté peut compter**, parfois des kilomètres, si le GPS fournit une vitesse fausse ou aucune vitesse ([taux mesurés](conformite/batterie_t1_t10.md)). À l'arrêt prolongé, touchez PAUSE.
-- **La marche lente est sous-comptée** : 31 % et 44 % de moins que la référence sur les deux marches enregistrées. Sous 5 km/h environ, presque rien n'est compté.
+- **Un véhicule arrêté peut compter**, parfois des kilomètres, si le GPS fournit une vitesse fausse ou aucune vitesse ([taux mesurés](conformite/batterie_t1_t10.md)). « DISTANCE INCERTAINE » s'affiche alors. À l'arrêt prolongé, touchez PAUSE.
+- **La marche lente est sous-comptée** : 31 % et 44 % de moins que la référence sur les deux marches enregistrées. Sous 5 km/h environ, presque rien n'est compté ; « DISTANCE INCERTAINE » s'affiche.
 - **Le départ s'affiche avec retard.** Le filtre attend huit positions avant de le confirmer : les compteurs restent figés environ 8 s, puis rattrapent la distance d'un coup.
 - **Un déplacement de moins de 8 s ne compte pas**, par exemple avancer d'une place dans une file.
 - **La calibration agit sur toute la distance affichée**, corrections comprises : à 1,020, « +100 » ajoute 102 m à l'écran.
 
 **Mesure, propres à iOS**
 
-- La distance parcourue sans signal n'est jamais comblée. Si le signal se perd dans les 8 s qui suivent un départ, ce début de trajet est perdu aussi.
-- Un lot de positions livré en retard après une suspension n'est pas compté.
+- La distance parcourue sans signal n'est jamais comblée, ni un lot de positions livré en retard après une suspension. « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande.
+- Une perte de signal, un changement d'heure ou une pause dans les 8 s qui suivent un départ fait perdre ce début de trajet. Même alerte.
+- Si l'heure de l'iPhone est fausse, la mesure commence quelques secondes après le premier START.
+- Partiel remis à zéro dans les 15 premiers mètres d'un départ : ces mètres restent comptés.
 - Une application fermée ne mesure plus. À la réouverture, la session est en pause et l'écran le dit.
 - L'indicateur bleu ou la pastille de localisation d'iOS reste visible pendant une session, y compris en pause.
 

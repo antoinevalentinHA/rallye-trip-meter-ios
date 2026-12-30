@@ -31,7 +31,7 @@ Pour chaque essai, noter : modèle d'iPhone, version d'iOS, révision de l'appli
 | A13 | Lecture en plein soleil, puis de nuit, à 80 cm | Partiel lisible d'un coup d'œil |
 | A14 | Terminer, retrouver la trace dans Fichiers, l'exporter | JSONL et GPX présents, GPX lisible dans un autre outil |
 | A15 | Session de 3 h écran allumé, sur chargeur | Pas d'arrêt, journal continu ; noter la batterie et la température |
-| A16 | Véhicule arrêté 10 min, réception médiocre : sous un pont, entre deux immeubles, dans un garage ouvert | 0 m. **Essai le plus important** : sans vitesse fiable, le filtre peut compter des centaines de mètres ([batterie](../conformite/batterie_t1_t10.md)) |
+| A16 | Véhicule arrêté 10 min, réception médiocre : sous un pont, entre deux immeubles, dans un garage ouvert | 0 m. **Essai le plus important** : sans vitesse fiable, le filtre peut compter des centaines de mètres ([batterie](../conformite/batterie_t1_t10.md)). S'il compte, « DISTANCE INCERTAINE » doit s'afficher |
 | A17 | Avancer l'heure de l'iPhone de 2 min, démarrer une session et marcher ; recommencer en la reculant | Mesure en 3 s environ, puis distance normale |
 | A18 | Changer l'heure pendant une session | La distance continue ; au plus quelques secondes perdues |
 | A19 | En roulant, laisser le menu OPTIONS ouvert 10 s, puis choisir « Réinitialiser total » | Le menu reste stable, le bon élément répond |
@@ -50,6 +50,7 @@ L'équivalence des moteurs Android et iOS est démontrée sur des entrées ident
 | Point | Pourquoi |
 |---|---|
 | Cadence de 1 Hz ou plus, et positions espacées d'environ 1 s une fois mesurées | Plus lente, elle retarde la détection du départ ; plus rapide, le surplus est écarté (A-9) |
+| Aucune date redonnée par deux positions différentes | iOS refuse la seconde ; à relever, car sa fréquence est inconnue |
 | Vitesse fournie avec chaque position | Sans elle, sous-comptage à basse vitesse et « GPS DÉGRADÉ » |
 | Vitesse sous 0,5 m/s à l'arrêt | C'est elle qui bloque la dérive |
 | Total inchangé après 10 min moteur tournant à l'arrêt | Dérive attendue : moins de 5 m |

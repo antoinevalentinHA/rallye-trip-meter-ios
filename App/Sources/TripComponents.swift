@@ -181,6 +181,8 @@ enum Notice: String {
     case persistenceFailure = "ERREUR SAUVEGARDE"
     case unreadableState = "SAUVEGARDE ILLISIBLE"
     case interruptedSession = "SESSION INTERROMPUE"
+    case missingDistance = "DISTANCE INCOMPLÈTE"
+    case uncertainDistance = "DISTANCE INCERTAINE"
     case paused = "SESSION EN PAUSE"
     case unreadableCalibration = "CALIBRATION ILLISIBLE"
     case logInterrupted = "JOURNAL INTERROMPU"
@@ -195,6 +197,8 @@ enum Notice: String {
             (.persistenceFailure, model.hasPersistenceFailure),
             (.unreadableState, readout.incident == .unreadableState),
             (.interruptedSession, readout.incident == .interruptedSession),
+            (.missingDistance, readout.incident == .missingDistance),
+            (.uncertainDistance, readout.isDistanceUncertain),
             (.paused, readout.sessionState == .paused),
             (.unreadableCalibration, model.isCalibrationUnreadable),
             (.logInterrupted, readout.isLogInterrupted),
