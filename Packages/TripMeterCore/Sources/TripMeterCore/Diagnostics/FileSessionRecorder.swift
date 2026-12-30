@@ -17,6 +17,7 @@ public final class FileSessionRecorder: SessionRecorder {
     var open: (URL) throws -> FileHandle = { try FileHandle(forWritingTo: $0) }
     private var handle: FileHandle?
     private var pending: [String] = []
+    private var isBetweenSessions = true
     public private(set) var isInterrupted = false
 
     public init(archive: SessionTraceArchive, commitHash: String, device: String) {
@@ -28,7 +29,8 @@ public final class FileSessionRecorder: SessionRecorder {
     public func begin(startedAtMillis: Int64) {
         guard handle == nil else { return }
         // Un journal repris après une erreur d'écriture reste incomplet jusqu'à STOP.
-        let isIncomplete = isInterrupted
+        let isIncomplete = isInterrupted && !isBetweenSessions
+        isBetweenSessions = false
         isInterrupted = true
         guard let url = try? archive.newLogURL(startedAtMillis: startedAtMillis),
               FileManager.default.createFile(atPath: url.path, contents: nil),
@@ -61,9 +63,12 @@ public final class FileSessionRecorder: SessionRecorder {
     }
 
     public func finish() {
+        // Une alerte déjà affichée pendant la session s'éteint avec elle ; un échec sur les
+        // dernières lignes n'a pas encore été vu.
+        isInterrupted = false
         flush()
         try? handle?.close()
         handle = nil
-        isInterrupted = false
+        isBetweenSessions = true
     }
 }

@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 FRESH, POOR, GAP, LOST, INTERVAL = 5_000, 30.0, 10_000, 10_000, 900
+SLOW_DELIVERY = 2_000
 REFRESH, LEARNING, STEADINESS, SPACING, CLOCK_TOLERANCE = 5_000, 3_000, 1_500, 5_000, 1_000
 
 
@@ -25,14 +26,14 @@ class Application:
     def __init__(self, first_arrival):
         # Une seconde s'écoule entre START et la première position.
         self.wall, self.uptime = first_arrival - 1_000, 0
-        self.session = "Stopped"
+        self.session, self.offset = "Stopped", 0
         self.forget()
 
     def forget(self):
-        """À l'arrêt, plus rien n'est acquis ni retenu."""
+        """À l'arrêt, plus rien n'est acquis ni retenu, sauf l'écart d'horloge."""
         self.admitted = self.admitted_at = self.measured_date = None
         self.loss_known = False
-        self.offset, self.recent, self.stale_flow = 0, [], []
+        self.recent, self.stale_flow = [], []
         self.measuring_since = None
 
     # Temps
@@ -60,6 +61,7 @@ class Application:
 
     def command(self, name):
         if name == "NEW_RUN":
+            self.measuring_since, self.measured_date = self.uptime, None
             return "NEW_RUN"
         if name == "STOP":
             self.session = "Stopped"
@@ -84,7 +86,9 @@ class Application:
             self.recent.append((self.uptime, ahead))
             self.offset = max(self.offset, ahead)
             if self.uptime - self.recent[0][0] >= REFRESH:
-                self.offset = max(gap for _, gap in self.recent)
+                fastest = max(gap for _, gap in self.recent)
+                if self.offset - fastest > SLOW_DELIVERY:
+                    self.offset = fastest
                 self.recent = [(self.uptime, ahead)]
             return self.wall + self.offset
         # Un flux régulier, daté avec un décalage constant, est vivant malgré ses dates.
@@ -119,7 +123,7 @@ class Application:
             elif date - last > GAP:
                 rupture = "TIME_GAP"
         reference = self.measured_date
-        if rupture == "-" and reference is not None and now - reference > self.uptime - self.measuring_since:
+        if reference is not None and now - reference > self.uptime - self.measuring_since:
             rupture = "STALE_REFERENCE"
         too_close = rupture == "-" and self.measured_date is not None and date - self.measured_date < INTERVAL
         if self.loses_signal() and rupture == "-":

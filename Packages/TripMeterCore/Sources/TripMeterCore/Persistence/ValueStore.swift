@@ -122,7 +122,13 @@ public final class JSONFileStore<Value: Codable>: ValueStore {
         let names = ["unreadable"] + (2...99).map { "unreadable-\($0)" }
         let free = names.map(url.appendingPathExtension).first { !FileManager.default.fileExists(atPath: $0.path) }
         guard let free else { throw CocoaError(.fileWriteFileExists) }
-        try FileManager.default.copyItem(at: url, to: free)
+        do {
+            try FileManager.default.copyItem(at: url, to: free)
+        } catch {
+            // Disque plein : une copie entamée occuperait un nom à chaque essai.
+            try? FileManager.default.removeItem(at: free)
+            throw error
+        }
     }
 
     struct UnknownVersion: Error { var version: Int }

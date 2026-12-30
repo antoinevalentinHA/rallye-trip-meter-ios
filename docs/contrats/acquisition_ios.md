@@ -41,7 +41,7 @@ Chaque position passe ces contrôles, dans cet ordre, avant d'atteindre le filtr
 |---|---|---|
 | Coordonnées ou précision invalides | | refus `INVALID_COORDINATES` |
 | Position trop ancienne ou datée du futur | plus de 5 s | refus `STALE_LOCATION` |
-| Position datée d'avant START ou REPRISE | | refus `STALE_LOCATION` |
+| Position datée d'avant START, REPRISE ou NOUVEAU PARCOURS | | refus `STALE_LOCATION` |
 | Relecture exacte de la dernière position admise | | `DUPLICATE`, sans effet sur le filtre |
 | Précision insuffisante | plus de 30 m | refus `ACCURACY_TOO_POOR` |
 | Date égale ou antérieure à la dernière position admise | | refus `NON_MONOTONIC_TIMESTAMP`, sauf recul d'horloge (A-5) |
@@ -51,14 +51,15 @@ Chaque position passe ces contrôles, dans cet ordre, avant d'atteindre le filtr
 
 **A-3.** Une position refusée ne modifie ni les compteurs, ni l'ancre du filtre, ni la référence de temps.
 
-**A-4.** Core Location rejoue souvent sa dernière position connue au démarrage. Datée d'avant START ou REPRISE, elle n'est jamais comptée, même récente.
+**A-4.** Core Location rejoue souvent sa dernière position connue au démarrage. Datée d'avant START, REPRISE ou NOUVEAU PARCOURS, elle n'est jamais comptée, même récente.
 
 **A-5.** L'heure de l'iPhone n'est pas fiable : un équipage la règle parfois sur l'heure officielle du rallye. L'application estime l'écart avec l'heure des positions, et s'en sert pour juger leur âge.
-- L'écart part de zéro à START et suit la position livrée le plus vite, car aucune ne précède sa date. Une position qui paraît venir du futur le relève aussitôt. Toutes les 5 s, il est recalculé sur les positions reçues depuis le calcul précédent.
+- L'écart vaut zéro à l'ouverture de l'application et reste connu d'une session à l'autre. Une position qui paraît venir du futur le relève aussitôt : aucune ne précède sa date.
+- Il n'est abaissé que si, pendant 5 s, même la position livrée le plus vite a plus de 2 s de retard. En dessous, rien ne distingue un iPhone en avance d'une livraison lente. L'application suppose une livraison lente : elle perd alors au plus 2 s de route à chaque START ou REPRISE, mais ne compte jamais de distance roulée pendant une pause.
 - Au-delà de 5 s d'écart, toutes les positions paraissent périmées. Le flux est reconnu vivant si, pendant 3 s, ses dates avancent au rythme du temps écoulé, à 1,5 s près, sans silence de plus de 5 s. Une position en cache ou un lot livré en retard ne remplissent pas cette condition.
 - Si l'heure recule en route, la dernière position admise paraît dater de plus d'une seconde dans le futur. La suivante devient alors la nouvelle référence : le compteur ne se fige pas.
 - Si l'écart corrigé révèle que la référence datait d'avant START ou REPRISE, la position suivante la remplace.
-- Au premier départ, si l'iPhone avance de quelques secondes, les positions reçues pendant ces quelques secondes sont refusées.
+- Si l'iPhone avance de plus de 2 s, les positions reçues dans les premières secondes du premier départ sont refusées, le temps de le constater. L'écart retenu contient alors le retard de livraison de la position la plus rapide : une fraction de seconde roulée en pause peut être comptée à la reprise.
 
 **A-9.** Le filtre ne reçoit jamais plus d'une position par 900 ms. Il a été réglé sur des positions espacées d'une seconde. À 2 Hz, il prendrait une marche rapide pour du surplace et perdrait 21 % de la distance (essai T10). Si l'iPhone livre plus d'une position par seconde, la vitesse sous laquelle rien n'est compté passe de 1,4 à 1,56 m/s.
 
@@ -73,10 +74,9 @@ La machine est conservée à la reprise, comme sur Android : la remettre à l'ar
 
 **A-6.** Après une rupture, la première position admise ne sert que de référence.
 
-**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. C'est le cas :
-- si le véhicule a bougé, au-delà de l'incertitude des deux positions, pendant un trou, une perte du GPS ou un changement d'heure ;
-- si l'une de ces ruptures, ou une pause, interrompt un départ non encore confirmé ;
-- si une position aberrante fait rejeter un segment en mouvement.
+**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. L'application retient jusqu'où la distance a été comptée. Elle affiche l'alerte dès que le véhicule s'en est éloigné de plus de 30 m, et de plus que l'incertitude des deux positions, sans que cette distance puisse encore être comptée. C'est le cas après un trou de réception, un changement d'heure, une position aberrante, un déplacement trop court pour être confirmé, ou une vitesse reçue nulle en roulant.
+
+À PAUSE et à l'arrêt, elle s'affiche aussi si un départ de plus de 30 m n'est pas encore confirmé, ou si aucune position n'arrive depuis plus de 3 s et que la dernière vitesse connue laisse supposer plus de 30 m parcourus depuis. Une vitesse inconnue compte comme un déplacement.
 
 ## 6. Surveillance
 

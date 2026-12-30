@@ -42,7 +42,7 @@ Sessions, sauvegarde et fichiers face aux règles d'iOS. Code : `App/Sources/App
 - Les lignes sont écrites par groupes de 30, à chaque pause et quand l'application quitte l'écran. Une fermeture brutale en perd donc au plus une trentaine ; les compteurs, eux, suivent V-4.
 - Le journal et sa trace GPX ne deviennent visibles qu'une fois la session arrêtée. C'est l'« interdiction ferme » du contrat fonctionnel.
 - Après une fermeture brutale, le journal est publié à l'arrêt de la session, ou au lancement suivant si elle est déjà arrêtée. Une dernière ligne coupée est ignorée. Une publication impossible est signalée dans **Traces** et retentée au lancement suivant.
-- Si l'écriture du journal échoue, la mesure continue et « JOURNAL INTERROMPU » s'affiche jusqu'à l'arrêt, même si une reprise ouvre un nouveau journal.
+- Si l'écriture du journal échoue, la mesure continue et « JOURNAL INTERROMPU » s'affiche jusqu'à l'arrêt, même si une reprise ouvre un nouveau journal. Si seule la fin du journal n'a pas pu être écrite, à l'arrêt, l'alerte reste affichée jusqu'au START suivant.
 - iOS ajoute des clés au format, comme la règle C2 l'autorise. Le code Android relit ces fichiers sans erreur.
 
 | Clé | Contenu |

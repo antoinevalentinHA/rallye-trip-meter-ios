@@ -119,13 +119,13 @@ Ces exigences n'ont pas d'identifiant dans le contrat d'origine.
 | A-1 | Démontré | « Refus : session non démarrée », « Position approximative : la position exacte est demandée » |
 | A-2 | Démontré | « l'acquisition suit la session » |
 | A-3 | Démontré | « une position refusée ne devient jamais la référence temporelle » |
-| A-4 | Démontré | « A-4, TC-15 » |
-| A-5 | Démontré | « A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS », « A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant », « A-5 : iPhone en retard de quelques secondes », « A-4, A-5 : iPhone en avance ». Six scénarios du banc changent l'heure. |
+| A-4 | Démontré | « A-4, TC-15 », « A-4 : NOUVEAU PARCOURS en roulant ne compte rien de ce qui précède la commande » |
+| A-5 | Démontré | « A-5 : heure de l'iPhone réglée à la main, positions datées à l'heure GPS », « A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant », « A-5 : iPhone en retard de quelques secondes », « A-4, A-5 : iPhone en avance », « A-4, A-5 : jusqu'à 2 s, un retard est une livraison lente », « A-5 : l'écart d'heure reste connu d'une session à l'autre ». Neuf scénarios du banc faussent ou changent l'heure. |
 | A-6 | Démontré | « T7a, DE-11, DE-12, DE-13 », « M4, I-12 » |
 | A-7 | Démontré | « Une distance figée faute de GPS est annoncée comme non mesurée » |
 | A-8 | Démontré | « absente si inconnue ou périmée » |
 | A-9 | Démontré | « A-9 : la distance ne dépend pas du nombre de positions livrées par seconde » |
-| A-10 | Démontré | « A-10 : une distance roulée sans signal reste annoncée », « Aucune distance perdue ou inventée sans que l'écran le dise » |
+| A-10 | Démontré | « A-10 : une distance roulée sans signal reste annoncée », « A-10 : départ interrompu avant d'être confirmé », « A-10 : PAUSE ou arrêt sans signal », « A-10 : dans un bouchon », « A-10 : vitesse reçue nulle en roulant », « Aucune distance perdue ou inventée sans que l'écran le dise » |
 | A-11 | Démontré | « A-11 : quatre vitesses entre l'arrêt et 1,56 m/s sur dix », « A-11 : l'alerte accompagne les vrais trajets sous-comptés » |
 | V-1, V-2 | Démontré | « une session active interrompue revient en pause » |
 | V-3 | Terrain | Voir TD-11 |

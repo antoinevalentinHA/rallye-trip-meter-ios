@@ -30,6 +30,9 @@ public struct AcquisitionPolicy: Equatable, Sendable {
     /// perdre toute la distance ou, si la vitesse est fausse, croire à un départ.
     public var ambiguousSpeedMetersPerSecond = 0.5..<1.56
     public var maxAmbiguousSamples = 3
+    /// Distance non comptée au-delà de laquelle l'écran l'annonce. En dessous, l'alerte
+    /// s'afficherait à chaque manœuvre et ne serait plus lue.
+    public var uncountedAlertMeters = 30.0
     /// Vitesse sous laquelle l'affichage indique 0 (plancher stationnaire A2).
     public var stationarySpeedMetersPerSecond = 0.5
     /// Silence au-delà duquel un tick sans échantillon est journalisé.

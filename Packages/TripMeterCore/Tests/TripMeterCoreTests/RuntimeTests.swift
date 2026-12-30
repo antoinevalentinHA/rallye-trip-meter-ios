@@ -354,21 +354,82 @@ struct MissingDistanceTests {
         #expect(bench.runtime.readout.incident == nil)
     }
 
-    @Test("Départ interrompu avant d'être confirmé, par une pause ou une perte du signal", arguments: [true, false])
-    func interruptedDeparture(byPause: Bool) {
+    @Test("A-10 : départ interrompu avant d'être confirmé, annoncé dès la commande", arguments: [TripCommand.sessionAction, .stop])
+    func interruptedDeparture(command: TripCommand) {
         let bench = driving()
         bench.stand(seconds: 20)
         bench.drive(seconds: 6)
-        if byPause {
-            bench.runtime.perform(.sessionAction)
-            #expect(bench.runtime.readout.incident == nil)
-            bench.runtime.perform(.sessionAction)
-        } else {
-            bench.tick(11)
-        }
+        #expect(bench.runtime.readout.incident == nil)
+        bench.runtime.perform(command)
         #expect(bench.runtime.readout.incident == .missingDistance)
-        bench.drive(seconds: 30)
-        #expect(bench.total < 300 + 36 * 15 - 60)
+        #expect(bench.store.saved.last?.incident == .missingDistance)
+        bench.runtime.perform(.sessionAction)
+        #expect(bench.runtime.readout.incident == nil)
+    }
+
+    @Test("A-10 : départ interrompu par une perte du signal")
+    func departureInTunnel() {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        bench.drive(seconds: 3)
+        bench.tick(11)
+        bench.drive(seconds: 1)
+        #expect(bench.runtime.readout.incident == .missingDistance)
+    }
+
+    @Test("A-10 : PAUSE ou arrêt sans signal, en roulant", arguments: [4, 9, 90], [TripCommand.sessionAction, .stop])
+    func commandInTunnel(silence: Int, command: TripCommand) {
+        let bench = driving()
+        bench.tick(silence)
+        bench.runtime.perform(command)
+        #expect(bench.runtime.readout.incident == .missingDistance)
+    }
+
+    @Test("PAUSE ou arrêt sans rien de perdu : aucune alerte", arguments: [TripCommand.sessionAction, .stop])
+    func nothingLostAtCommand(command: TripCommand) {
+        let rolling = driving()
+        rolling.tick(2)
+        let parked = driving()
+        parked.stand(seconds: 20)
+        parked.tick(300) // garage souterrain
+        let creeping = driving()
+        creeping.stand(seconds: 20)
+        creeping.drive(seconds: 2, speed: 10)
+        for bench in [rolling, parked, creeping] {
+            bench.runtime.perform(command)
+            #expect(bench.runtime.readout.incident == nil)
+        }
+    }
+
+    @Test("A-10 : START jamais suivi d'une position, puis PAUSE")
+    func neverMeasured() {
+        let bench = Bench()
+        bench.runtime.perform(.sessionAction)
+        bench.tick(60)
+        bench.runtime.perform(.sessionAction)
+        #expect(bench.runtime.readout.incident == .missingDistance)
+    }
+
+    @Test("A-10 : dans un bouchon, une avancée trop courte pour être confirmée est annoncée")
+    func shortHop() {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        let total = bench.total
+        for speed in [2.0, 4, 6, 8, 8, 6, 4, 2] { bench.drive(seconds: 1, speed: speed) } // 40 m en 8 s
+        bench.stand(seconds: 5)
+        #expect(bench.total == total)
+        #expect(bench.runtime.readout.incident == .missingDistance)
+    }
+
+    @Test("A-10 : vitesse reçue nulle en roulant, dès le départ ou en route", arguments: [0, 20])
+    func wrongZeroSpeed(secondsBefore: Int) {
+        let bench = Bench()
+        bench.start()
+        if secondsBefore > 0 { bench.drive(seconds: secondsBefore) }
+        let total = bench.total
+        for _ in 0..<20 { bench.tick(); bench.north += 14; bench.fix(speed: 0) }
+        #expect(bench.total == total)
+        #expect(bench.runtime.readout.incident == .missingDistance)
     }
 
     @Test("Une position aberrante emporte de la distance en mouvement, rien à l'arrêt", arguments: [true, false])
@@ -379,6 +440,23 @@ struct MissingDistanceTests {
         bench.fix(speed: isMoving ? 15 : 0, east: 3_000)
         if isMoving { bench.drive(seconds: 5) } else { bench.stand(seconds: 5) }
         #expect(bench.runtime.readout.incident == (isMoving ? .missingDistance : nil))
+    }
+
+    @Test("A-4 : NOUVEAU PARCOURS en roulant ne compte rien de ce qui précède la commande", arguments: [Int64(0), 500, 1_000, 1_900])
+    func newRunWithSlowDelivery(latency: Int64) {
+        let bench = driving()
+        bench.runtime.perform(.newRun)
+        for _ in 0..<20 { // positions datées `latency` plus tôt que leur livraison
+            bench.tick()
+            bench.north += 15
+            let position = point(north: bench.north - Double(latency) / 1_000 * 15)
+            bench.runtime.receive(RawLocationFix(
+                latitude: position.latitude, longitude: position.longitude, timestampMillis: bench.clock.wallMillis - latency,
+                horizontalAccuracy: 5, speed: 15, speedAccuracy: 0.5
+            ))
+        }
+        #expect(bench.total <= 20 * 15 - Double(latency) / 1_000 * 15 + 0.01)
+        #expect(bench.total >= 17 * 15 - 0.01)
     }
 
     @Test("Un nouveau parcours ou une nouvelle session ne commence jamais incomplet", arguments: [TripCommand.newRun, .stop])

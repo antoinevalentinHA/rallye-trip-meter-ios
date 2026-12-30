@@ -108,6 +108,14 @@ struct SignalMonitor {
         return speed < policy.stationarySpeedMetersPerSecond ? 0.0 : speed
     }
 
+    /// Distance sans doute parcourue depuis la dernière position exploitable, à la
+    /// dernière vitesse connue. Infinie si elle est inconnue, nulle tant qu'elle est récente.
+    func unseenDistanceMeters(since start: Int64, atMillis now: Int64) -> Double {
+        let silence = now - max(start, admitted?.atMillis ?? start)
+        guard silence > policy.speedTimeoutMillis else { return 0.0 }
+        return Double(silence) / 1_000 * (admitted?.speedMetersPerSecond ?? .infinity)
+    }
+
     /// Âge de la dernière réception, admise ou non.
     func millisSinceReception(atMillis now: Int64) -> Int64? {
         [admitted, refused].compactMap { $0?.atMillis }.max().map { now - $0 }

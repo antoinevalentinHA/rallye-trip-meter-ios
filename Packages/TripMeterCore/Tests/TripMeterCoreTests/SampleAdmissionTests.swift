@@ -174,16 +174,65 @@ struct SampleAdmissionTests {
         }
     }
 
-    @Test("A-4, A-5 : iPhone en avance, aucune position perdue à la reprise une fois l'écart connu", arguments: [Int64(1_000), 4_900])
-    func slightlyFastClock(shift: Int64) {
+    /// Reprise 6,95 s après le départ, positions datées `shift` ms avant l'heure de l'iPhone.
+    func resumed(shift: Int64) -> (Int64, Int64) -> AdmissionOutcome {
         var admission = SampleAdmission()
         func receive(dated: Int64, at now: Int64) -> AdmissionOutcome {
             admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + shift, monotonicMillis: now).outcome
         }
         for second in 0..<6 { _ = receive(dated: Int64(second) * 1_000, at: Int64(second) * 1_000 + 100) }
         admission.beginMeasuring(atMonotonicMillis: 6_950)
-        #expect(receive(dated: 6_000, at: 7_000) == .staleLocation)
-        #expect(receive(dated: 7_000, at: 7_100) == .measured)
+        return receive
+    }
+
+    @Test("A-4, A-5 : iPhone en avance, aucune position perdue à la reprise une fois l'écart connu", arguments: [Int64(2_100), 4_900])
+    func slightlyFastClock(shift: Int64) {
+        let receive = resumed(shift: shift)
+        #expect(receive(6_000, 7_000) == .staleLocation)
+        #expect(receive(7_000, 7_100) == .measured)
+    }
+
+    @Test("A-4, A-5 : jusqu'à 2 s, un retard est une livraison lente ; une position d'avant la reprise reste refusée", arguments: [Int64(500), 1_000, 1_900])
+    func slowDelivery(latency: Int64) {
+        let receive = resumed(shift: 0)
+        #expect(receive(6_900, 6_900 + latency) == .staleLocation)
+        #expect(receive(7_000, 7_000 + latency) == .measured)
+    }
+
+    @Test("A-5 : l'écart d'heure reste connu d'une session à l'autre")
+    func offsetSurvivesSessions() {
+        var admission = SampleAdmission()
+        func receive(dated: Int64, at now: Int64) -> AdmissionOutcome {
+            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + 3_600_000, monotonicMillis: now).outcome
+        }
+        admission.beginMeasuring(atMonotonicMillis: 0)
+        let outcomes = (1...10).map { receive(dated: $0 * 1_000, at: $0 * 1_000 + 100) }
+        #expect(outcomes.first == .staleLocation && outcomes.last == .measured)
+        admission.endMeasuring()
+        admission.beginMeasuring(atMonotonicMillis: 60_050)
+        // L'écart appris contient les 100 ms de livraison : la limite est à 59,95 s.
+        #expect(receive(dated: 59_900, at: 60_000) == .staleLocation)
+        #expect(receive(dated: 61_000, at: 61_100) == .measured)
+    }
+
+    @Test("A-5 : heure corrigée entre deux sessions, une vieille position en cache ne sert pas de référence")
+    func clockFixedBetweenSessions() {
+        var admission = SampleAdmission()
+        func receive(dated: Int64, at now: Int64, clockError: Int64) -> SampleAdmission.Decision {
+            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + clockError, monotonicMillis: now)
+        }
+        admission.beginMeasuring(atMonotonicMillis: 0)
+        for second: Int64 in 1...10 { _ = receive(dated: second * 1_000, at: second * 1_000, clockError: 3_600_000) }
+        admission.endMeasuring()
+        let start: Int64 = 7_200_000 // deux heures plus tard, l'iPhone est à l'heure
+        admission.beginMeasuring(atMonotonicMillis: start)
+        #expect(receive(dated: start - 3_600_000, at: start, clockError: 0).outcome == .measured)
+        var decisions: [SampleAdmission.Decision] = []
+        for second: Int64 in 1...10 {
+            decisions.append(receive(dated: start + second * 1_000, at: start + second * 1_000, clockError: 0))
+        }
+        #expect(decisions.first { $0.outcome == .measured }?.reset == .staleReference)
+        #expect(decisions.last?.outcome == .measured && decisions.last?.reset == nil)
     }
 
     @Test("A-4, A-5 : iPhone en retard, une position en cache prise pour référence est remplacée")

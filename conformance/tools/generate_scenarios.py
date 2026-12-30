@@ -395,7 +395,8 @@ def clocks():
         return here
 
     for name, shift, purpose in (("retard_2s", -2_000, "retarde de 2 s, dates parfois redonnées"),
-                                 ("avance_4s", 4_000, "avance de 4 s, pauses répétées")):
+                                 ("avance_4s", 4_000, "avance de 4 s, pauses répétées"),
+                                 ("livraison_1500ms", 1_500, "livre ses positions 1,5 s après, pauses répétées")):
         s = Scenario(f"horloge_{name}", f"L'iPhone {purpose}")
         s.command("SESSION")
         here = drive(s, (0.0, 0.0), 40, shift)
@@ -408,6 +409,16 @@ def clocks():
                 s.fix(here[0], here[1] + 9.0, speed=25.0, ts=s.now - 1000, lag=shift + 1_400)
             here = drive(s, here, 15, shift)
         yield s
+
+    s = Scenario("horloge_avance_4s_trois_sessions", "L'iPhone avance de 4 s : constaté une fois, su ensuite")
+    here = (0.0, 0.0)
+    for _ in range(3):
+        s.command("SESSION")
+        here = drive(s, here, 40, 4_000)
+        s.command("STOP")
+        s.wait(20)
+        here = (here[0], here[1] + 500.0)
+    yield s
 
     s = Scenario("horloge_retard_avec_cache", "START en roulant, position en cache de 4 s, iPhone en retard de 4,5 s")
     s.command("SESSION")
@@ -433,7 +444,7 @@ def clocks():
         here = drive(s, here, 30, 0)
     yield s
 
-    s = Scenario("horloge_apprise_puis_oubliee", "Écart de 60 s appris malgré un flux irrégulier, puis oublié à STOP")
+    s = Scenario("horloge_apprise_puis_retenue", "Écart de 60 s appris malgré un flux irrégulier, connu de la session suivante")
     rng = random.Random(910)
     here = (0.0, 0.0)
     for _ in range(2):

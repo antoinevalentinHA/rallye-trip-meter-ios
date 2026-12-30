@@ -77,8 +77,10 @@ public final class TripRuntime {
     /// n'était pas encore confirmé. Le filtre les créditera d'un bloc : elles seront
     /// retirées du compteur remis à zéro.
     private var beforeReset = (partial: 0.0, total: 0.0)
-    /// Dernière position mesurée avant une rupture subie en route.
-    private var beforeGap: LocationSample?
+    /// Jusqu'où la distance a été comptée. Une rupture subie en route n'y change rien.
+    private var countedUpTo: LocationSample?
+    /// Début de la phase active en cours, sur l'horloge monotone.
+    private var measuringSinceMillis: Int64 = 0
     private var unreportedReset: ReferenceResetReason?
     private var lastTickAtMillis: Int64?
     private var hasPersistenceFailure = false
@@ -127,7 +129,9 @@ public final class TripRuntime {
         switch command {
         case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation
         case .resetTotal: beforeReset.total = distanceAwaitingConfirmation
-        case .newRun: resetReference(.newRun)
+        case .newRun:
+            resetReference(.newRun)
+            beginMeasuring()
         default: break
         }
         if state.sessionState != previousSession { sessionDidChange(from: previousSession) }
@@ -143,18 +147,24 @@ public final class TripRuntime {
         return Haversine.distanceMeters(from: center.point, to: lastMeasured.point)
     }
 
+    private func beginMeasuring() {
+        measuringSinceMillis = clock.monotonicMillis
+        admission.beginMeasuring(atMonotonicMillis: measuringSinceMillis)
+    }
+
     private func sessionDidChange(from previous: SessionState) {
+        if previous == .running { reviewUnfinishedMeasurement() }
         switch state.sessionState {
         case .running:
             resetReference(previous == .stopped ? .sessionStart : .resume)
-            admission.beginMeasuring(atMonotonicMillis: clock.monotonicMillis)
+            beginMeasuring()
             lastTickAtMillis = clock.monotonicMillis
             monitor.start()
             recorder?.begin(startedAtMillis: clock.wallMillis)
         case .paused:
             recorder?.flush()
         case .stopped:
-            admission = SampleAdmission(policy: policy)
+            admission.endMeasuring()
             monitor.stop()
             recorder?.finish()
         }
@@ -214,7 +224,6 @@ public final class TripRuntime {
         // En pause, la position ne sert qu'au statut GPS : ni ancre, ni journal.
         guard state.sessionState == .running else { return }
         let previousTotal = state.totalDistanceMeters
-        let wasMoving = filterState.machineState == .moving
         let outcome = pipeline.process(
             sample: sample,
             gpsStatus: monitor.signal(atMillis: clock.monotonicMillis).loggedStatus,
@@ -226,11 +235,7 @@ public final class TripRuntime {
         if let sample {
             lastMeasured = sample
             if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
-            // En mouvement, une position aberrante emporte les segments qui l'entourent.
-            if hasMoved(since: beforeGap, to: sample) || (wasMoving && outcome.verdict == .rejectedImplausibleJump) {
-                reportMissingDistance()
-            }
-            beforeGap = nil
+            reviewCounting(outcome)
         }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,
             state.totalDistanceMeters - previousTotal, note)
@@ -246,11 +251,27 @@ public final class TripRuntime {
         beforeReset = (0.0, 0.0)
     }
 
-    /// Vrai si l'écart entre les deux positions dépasse leur incertitude.
-    private func hasMoved(since start: LocationSample?, to end: LocationSample) -> Bool {
-        guard let start else { return false }
-        return Haversine.distanceMeters(from: start.point, to: end.point)
-            > (start.accuracyMeters ?? 0) + (end.accuracyMeters ?? 0)
+    // MARK: - Distance perdue (contrat A-10)
+
+    /// À l'arrêt, le filtre garde son centre : ce qui s'en éloigne sera encore compté si
+    /// le départ se confirme. Ailleurs, son ancre avance même quand il ne compte rien.
+    private func reviewCounting(_ outcome: MeasurementPipeline.Outcome) {
+        let hasCounted = outcome.deltaTotalMeters > 0
+        let uncounted = isFar(countedUpTo, from: hasCounted ? outcome.previousAnchor : filterState.anchor)
+        if uncounted { reportMissingDistance() }
+        if hasCounted || uncounted || countedUpTo == nil { countedUpTo = filterState.anchor }
+    }
+
+    /// PAUSE ou arrêt : ce qui attendait d'être compté ne le sera plus.
+    private func reviewUnfinishedMeasurement() {
+        let unseen = monitor.unseenDistanceMeters(since: measuringSinceMillis, atMillis: clock.monotonicMillis)
+        if unseen > policy.uncountedAlertMeters || isFar(countedUpTo, from: lastMeasured) { reportMissingDistance() }
+    }
+
+    private func isFar(_ start: LocationSample?, from end: LocationSample?) -> Bool {
+        guard let start, let end else { return false }
+        let uncertainty = (start.accuracyMeters ?? 0) + (end.accuracyMeters ?? 0)
+        return Haversine.distanceMeters(from: start.point, to: end.point) > max(policy.uncountedAlertMeters, uncertainty)
     }
 
     private func reportMissingDistance() { incident = incident ?? .missingDistance }
@@ -265,9 +286,7 @@ public final class TripRuntime {
     /// Rompt la continuité de mesure : la prochaine position admise ne servira que de
     /// référence, aucune distance n'est rattrapée (I-12, DE-10 à DE-13, TC-16).
     private func resetReference(_ reason: ReferenceResetReason) {
-        beforeGap = reason.losesDistance ? beforeGap ?? lastMeasured : nil
-        // Un départ non confirmé est abandonné avec la référence.
-        if reason.losesDistance || reason == .resume, distanceAwaitingConfirmation > 0 { reportMissingDistance() }
+        if !reason.losesDistance { countedUpTo = nil }
         filterState = FilterState(
             machineState: reason.restartsMachine ? .stationary : filterState.machineState
         )

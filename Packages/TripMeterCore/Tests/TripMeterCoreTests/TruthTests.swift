@@ -19,13 +19,19 @@ struct TruthTests {
             var cachedFix = false
             var pauses = false
             var missingSpeed = 0.0
+            /// Retard de livraison, en secondes.
+            var lag = 0
         }
 
         var measured = 0.0
         var truth = 0.0
-        /// Écart admis : à chaque départ ou reprise, la première position ne sert que de
-        /// référence ; le bruit de livraison compte pour 1 %.
+        /// Écart admis, à raison d'une position par seconde : à chaque départ ou reprise, la
+        /// première ne sert que de référence ; à chaque pause, celles encore en chemin sont
+        /// perdues ; le bruit de livraison compte pour 1 %.
         var tolerance = 0.0
+        /// Plus grande distance comptée depuis START ou REPRISE au-delà de celle parcourue.
+        /// Sur la sortie entière, un excès à la reprise serait masqué par la perte à la pause.
+        var worstExcess = 0.0
         /// L'écran a annoncé que la distance n'était pas, ou pas toute, comptée.
         var wasWarned = false
         var lowestCounter = 0.0
@@ -35,6 +41,8 @@ struct TruthTests {
             let bench = Bench()
             var speed = 0.0, target = 0.0, silentUntil = 0, blindSeconds = 0
             var suspended: [(north: Double, speed: Double, dated: Int64)] = []
+            var onTheWay: [(north: Double, speed: Double, dated: Int64)] = []
+            var phaseStart = (north: 0.0, total: 0.0)
             /// Heure de l'iPhone moins heure des positions.
             bench.clock.wallMillis += hazards.clockError
             func gpsNow() -> Int64 { bench.clock.monotonicMillis + epoch }
@@ -45,10 +53,16 @@ struct TruthTests {
                     latitude: position.latitude, longitude: position.longitude, timestampMillis: dated,
                     horizontalAccuracy: 12, speed: hasSpeed ? speed : -1, speedAccuracy: hasSpeed ? 0.5 : -1
                 ))
+                guard bench.runtime.state.sessionState == .running else { return }
+                // Une position en cache peut précéder le départ : rien n'est encore parcouru.
+                let traveled = max(0, north - phaseStart.north)
+                worstExcess = max(worstExcess, bench.total - phaseStart.total - traveled)
             }
             func toggleSession() {
                 bench.runtime.perform(.sessionAction)
-                if bench.runtime.state.sessionState == .running { tolerance += 5 + 1.5 * speed }
+                let isRunning = bench.runtime.state.sessionState == .running
+                tolerance += isRunning ? 5 + 1.5 * speed : Double(1 + hazards.lag) * speed
+                phaseStart = (bench.north, bench.total)
             }
 
             toggleSession()
@@ -62,6 +76,8 @@ struct TruthTests {
                 if bench.runtime.state.sessionState == .running { truth += speed }
 
                 let (north, dated) = (bench.north, gpsNow())
+                // Une application suspendue n'est pas à l'écran : personne ne peut la commander.
+                if hazards.pauses, second % 77 == 0, !(hazards.suspension && second <= silentUntil) { toggleSession() }
                 bench.clock.advance(byMillis: 1_000 - bench.clock.monotonicMillis % 1_000)
                 if second > silentUntil, second % 50 == 40, .random(using: &random) {
                     if hazards.tunnel { silentUntil = second + .random(in: 5...60, using: &random) }
@@ -72,13 +88,16 @@ struct TruthTests {
                 } else {
                     for late in suspended { deliver(late.north, late.speed, dated: late.dated) }
                     suspended = []
-                    deliver(north, speed, dated: dated)
+                    onTheWay.append((north, speed, dated))
+                    if onTheWay.count > hazards.lag {
+                        let arrived = onTheWay.removeFirst()
+                        deliver(arrived.north, arrived.speed, dated: arrived.dated)
+                    }
                     if hazards.redelivery, .random(in: 0..<5, using: &random) == 0 { deliver(north + 0.4, speed, dated: dated) }
                 }
                 if hazards.clockChange, second % 200 == 150 {
                     bench.clock.wallMillis += [-3_600_000, -4_000, -1_500, 2_500, 60_000].randomElement(using: &random)!
                 }
-                if hazards.pauses, second % 77 == 0 { toggleSession() }
 
                 let readout = bench.runtime.readout
                 lowestCounter = min(lowestCounter, bench.total, bench.partial)
@@ -100,6 +119,7 @@ struct TruthTests {
         ("iPhone en retard de 2 s, positions redonnées", .init(clockError: -2_000, redelivery: true), 100),
         ("iPhone en avance de 4 s, pauses", .init(clockError: 4_000, pauses: true), 70),
         ("iPhone décalé d'une minute, pauses", .init(clockError: 60_000, pauses: true), 70),
+        ("positions livrées 1 s après, pauses", .init(pauses: true, lag: 1), 70),
         ("position en cache, iPhone en retard", .init(clockError: -4_500, cachedFix: true), 100),
         ("heure changée en route", .init(clockChange: true, redelivery: true), 0),
         ("tunnels", .init(tunnel: true), 0),
@@ -112,6 +132,10 @@ struct TruthTests {
         let outings = (0..<100).map { Outing(seed: UInt64(7_000 + $0), hazards) }
         for (index, outing) in outings.enumerated() {
             #expect(outing.lowestCounter >= 0)
+            #expect(
+                outing.worstExcess <= 5,
+                "\(name), sortie \(index) : \(outing.worstExcess) m comptés sans avoir été parcourus"
+            )
             #expect(
                 outing.wasWarned || abs(outing.measured - outing.truth) <= outing.tolerance,
                 "\(name), sortie \(index) : \(outing.measured) m comptés, \(outing.truth) m parcourus, aucune alerte"

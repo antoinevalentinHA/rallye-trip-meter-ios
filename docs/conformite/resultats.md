@@ -4,7 +4,7 @@ Ce que donne la comparaison, et ce qu'elle permet d'affirmer. Le tableau complet
 
 ## Méthode
 
-Le code Kotlin du [commit de référence](../references.md) est compilé tel quel et exécuté sur 81 scénarios : 11 enregistrements réels (arrêt, marche, voiture), un enregistrement synthétique d'origine, la sortie du 16 juin rejouée avec sa pause, la batterie T1 à T10 et M4, des changements d'heure, des cas limites et 24 suites aléatoires. Les [tolérances](tolerances.md) ont été fixées avant la première comparaison.
+Le code Kotlin du [commit de référence](../references.md) est compilé tel quel et exécuté sur 83 scénarios : 11 enregistrements réels (arrêt, marche, voiture), un enregistrement synthétique d'origine, la sortie du 16 juin rejouée avec sa pause, la batterie T1 à T10 et M4, des changements d'heure, des cas limites et 24 suites aléatoires. Les [tolérances](tolerances.md) ont été fixées avant la première comparaison.
 
 | Comparaison | Qui calcule le résultat attendu |
 |---|---|
@@ -14,14 +14,14 @@ Le code Kotlin du [commit de référence](../references.md) est compilé tel que
 
 À chaque événement, le banc compare l'état de session, le verdict, la machine à états, ses compteurs, l'ancre, le centre, la distance ajoutée, les deux totaux, les textes affichés et le sort de chaque position. Il échoue aussi si des références manquent. Des tests altèrent une seule valeur d'une référence et vérifient que le banc le voit.
 
-Le programme Python et le code Swift ont le même auteur et suivent le même contrat. Ils révèlent une erreur de programmation, pas une erreur du contrat. Une relecture en a apporté la preuve : tous deux perdaient de la distance quand l'iPhone retardait de quelques secondes. La comparaison à la distance vraie a été ajoutée pour cette raison.
+Le programme Python et le code Swift ont le même auteur et suivent le même contrat. Ils révèlent une erreur de programmation, pas une erreur du contrat. Deux relectures en ont apporté la preuve : tous deux perdaient de la distance quand l'iPhone retardait de quelques secondes, puis en comptaient pendant une pause quand les positions arrivaient avec du retard. La comparaison à la distance vraie a été ajoutée pour cette raison.
 
 ## 1. Le moteur est équivalent
 
 | Contrôle | Volume | Écart |
 |---|---:|---:|
-| Décisions et états | 47 608 événements | **aucun** |
-| Distances et textes affichés | 36 828 événements | au plus 3 × 10⁻¹¹ m, soit 11 % de la tolérance |
+| Décisions et états | 47 937 événements | **aucun** |
+| Distances et textes affichés | 37 157 événements | au plus 3 × 10⁻¹¹ m, soit 11 % de la tolérance |
 | Nombres écrits (JSONL, GPX, écran) | 3 020 | **aucun** |
 | Journaux réels réencodés et GPX produits | 12 | **aucun**, à l'octet près |
 | Fichiers écrits par iOS et relus par le code Android | 3 JSONL, 3 GPX | aucun rejet, total retrouvé |
@@ -30,7 +30,7 @@ Sur des entrées identiques, les deux moteurs prennent les mêmes décisions. Le
 
 ## 2. L'application complète fait ce que son contrat annonce
 
-47 207 événements de 80 scénarios, **aucune divergence** avec la référence. Le scénario restant contient des positions sans date, ce que Core Location ne produit jamais.
+47 536 événements de 82 scénarios, **aucune divergence** avec la référence. Le scénario restant contient des positions sans date, ce que Core Location ne produit jamais.
 
 Autour du même moteur, iOS applique des règles que le code Android n'applique pas encore. Leur effet sur les enregistrements réels :
 
@@ -60,7 +60,7 @@ Autour du même moteur, iOS applique des règles que le code Android n'applique 
 
 ## 3. Aucune erreur importante n'est muette
 
-1 100 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, iPhone en avance, en retard ou réglé en route, position en cache, positions redonnées, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par départ ou reprise, l'écran l'a annoncé. Les 500 sorties sans perte de signal ni vitesse absente restent dans cette marge, pauses comprises.
+1 200 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, iPhone en avance, en retard ou réglé en route, position en cache, positions redonnées ou livrées en retard, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par commande, l'écran l'a annoncé. Un excès est jugé plus sévèrement, et sans tenir compte des alertes : à aucun moment d'une phase active le compteur n'a dépassé de plus de 5 m la distance parcourue depuis START ou REPRISE.
 
 ## 4. Ce que cela ne démontre pas
 

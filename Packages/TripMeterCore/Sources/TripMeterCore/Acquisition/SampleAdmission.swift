@@ -83,11 +83,19 @@ public struct SampleAdmission: Sendable {
         self.policy = policy
     }
 
-    /// Départ ou reprise : une position datée d'avant ne doit pas servir de référence,
+    /// Départ, reprise ou nouveau parcours : une position datée d'avant ne doit pas servir de référence,
     /// sinon le trajet qui précède serait compté (TC-15, I-10).
     public mutating func beginMeasuring(atMonotonicMillis now: Int64) {
         measuringSinceMillis = now
         lastMeasuredMillis = nil
+    }
+
+    /// Fin de session : seul l'écart entre l'heure de l'iPhone et celle des positions
+    /// reste utile à la suivante.
+    public mutating func endMeasuring() {
+        (lastAdmitted, lastMeasuredMillis) = (nil, nil)
+        measuringSinceMillis = .min
+        sourceClock.forgetFlow()
     }
 
     public mutating func evaluate(
@@ -119,8 +127,8 @@ public struct SampleAdmission: Sendable {
             }
         }
         // Une estimation plus juste de l'heure peut révéler que la référence datait
-        // d'avant START ou REPRISE.
-        if reset == nil, let lastMeasuredMillis, sourceNow - lastMeasuredMillis > elapsedMeasuring(monotonicMillis) {
+        // d'avant START ou REPRISE : rien de ce qui la suit n'a été perdu.
+        if let lastMeasuredMillis, sourceNow - lastMeasuredMillis > elapsedMeasuring(monotonicMillis) {
             reset = .staleReference
         }
         lastAdmitted = sample
@@ -142,6 +150,8 @@ public struct SampleAdmission: Sendable {
 /// Un équipage règle parfois son iPhone sur l'heure officielle du rallye. Si les
 /// positions restent datées à l'heure GPS, elles paraîtraient périmées, ou venues du
 /// futur. L'écart se lit sur la position livrée le plus vite : aucune ne précède sa date.
+/// Une livraison lente ressemble à un iPhone en avance. Jusqu'à `slowDeliveryMillis`,
+/// elle est supposée lente : l'erreur inverse compterait de la distance roulée en pause.
 private struct SourceClock: Sendable {
     /// Positions observées depuis un instant donné.
     private struct Observation {
@@ -164,6 +174,7 @@ private struct SourceClock: Sendable {
     }
 
     private static let refreshMillis: Int64 = 5_000
+    private static let slowDeliveryMillis: Int64 = 2_000
     private static let learningMillis: Int64 = 3_000
     private static let steadinessMillis: Int64 = 1_500
     private static let maxSpacingMillis: Int64 = 5_000
@@ -193,13 +204,17 @@ private struct SourceClock: Sendable {
         return wallMillis + offsetMillis
     }
 
+    mutating func forgetFlow() { (plausible, implausible) = (nil, nil) }
+
     private mutating func refine(with apparentOffset: Int64, atMillis now: Int64) {
         plausible?.add(apparentOffset, atMillis: now)
         let observation = plausible ?? Observation(apparentOffset, atMillis: now)
         plausible = observation
         offsetMillis = max(offsetMillis, apparentOffset)
         if observation.durationMillis >= Self.refreshMillis {
-            offsetMillis = observation.fastestOffset
+            if offsetMillis - observation.fastestOffset > Self.slowDeliveryMillis {
+                offsetMillis = observation.fastestOffset
+            }
             plausible = Observation(apparentOffset, atMillis: now)
         }
     }

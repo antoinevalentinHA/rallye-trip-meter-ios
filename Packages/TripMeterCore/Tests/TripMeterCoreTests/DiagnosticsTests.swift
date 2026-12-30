@@ -289,6 +289,31 @@ struct TraceArchiveTests {
         #expect(!runtime.readout.isLogInterrupted)
     }
 
+    @Test("Fin du journal impossible à écrire : signalée jusqu'à la session suivante")
+    func lastLinesFailure() throws {
+        let archive = SessionTraceArchive(workDirectory: try temporaryDirectory(), publishedDirectory: try temporaryDirectory())
+        let recorder = FileSessionRecorder(archive: archive, commitHash: "essai", device: "essai")
+        var opened: FileHandle?
+        recorder.open = { url in
+            opened = try FileHandle(forWritingTo: url)
+            return opened!
+        }
+        recorder.begin(startedAtMillis: 0)
+        #expect(!recorder.isInterrupted)
+        recorder.record(
+            TickLogEntry(
+                tickElapsedMillis: 0, gpsStatus: .fixed, sessionState: .running, verdict: .ignoredNoSample,
+                deltaTotalMeters: 0, totalMeters: 0
+            ),
+            annotations: TickLogAnnotations()
+        )
+        try opened?.close() // l'écriture suivante échoue
+        recorder.finish()
+        #expect(recorder.isInterrupted)
+        recorder.begin(startedAtMillis: 1_000)
+        #expect(!recorder.isInterrupted)
+    }
+
     @Test("Écriture du journal refusée en cours de route : signalée jusqu'à l'arrêt")
     func writeFailureIsReported() throws {
         let archive = SessionTraceArchive(workDirectory: try temporaryDirectory(), publishedDirectory: try temporaryDirectory())

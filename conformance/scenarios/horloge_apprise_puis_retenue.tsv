@@ -1,4 +1,4 @@
-# Écart de 60 s appris malgré un flux irrégulier, puis oublié à STOP
+# Écart de 60 s appris malgré un flux irrégulier, connu de la session suivante
 C	SESSION
 S	61900	1790000000000	44.86022483	-0.56	5.0	25.0	Fixed
 S	61900	1790000001000	44.860449661	-0.56	5.0	25.0	Fixed
