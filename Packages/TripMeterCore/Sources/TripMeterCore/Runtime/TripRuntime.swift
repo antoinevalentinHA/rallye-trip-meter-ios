@@ -237,8 +237,9 @@ public final class TripRuntime {
     }
 
     /// Départ confirmé ou abandonné : retire du compteur remis à zéro ce qui avait été
-    /// parcouru avant la remise à zéro. Les arrondis ne doivent jamais rendre un compteur
-    /// négatif (DE-02) : la sauvegarde serait refusée au lancement suivant.
+    /// parcouru avant la remise à zéro. `credited` se déduit du total, à un arrondi près :
+    /// sans borne, le partiel pourrait devenir négatif (DE-02) et la sauvegarde serait
+    /// refusée au lancement suivant.
     private func settleReset(credited: Double) {
         state.partialDistanceMeters = max(0.0, state.partialDistanceMeters - min(beforeReset.partial, credited))
         state.totalDistanceMeters = max(0.0, state.totalDistanceMeters - min(beforeReset.total, credited))
