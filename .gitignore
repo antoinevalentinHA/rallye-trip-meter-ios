@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+# Copie de travail du dépôt Android de référence et sorties du harnais Kotlin
+/conformance/.work/
+/reports/
