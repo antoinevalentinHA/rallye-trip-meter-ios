@@ -20,14 +20,15 @@ on:
 permissions:
   contents: read
 
+# Un exécuteur macOS peut se faire attendre : un passage commencé va à son terme.
 concurrency:
   group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   simulateur:
     name: Compilation, tests et captures (macOS)
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
