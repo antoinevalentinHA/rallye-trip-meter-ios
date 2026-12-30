@@ -214,14 +214,16 @@ struct NoticeBanner: View {
     var body: some View {
         ZStack {
             if let notice {
+                let foreground = notice.isFault ? Palette.onFailure : Palette.onCaution
+                let background = notice.isFault ? Palette.failure : Palette.caution
                 Label(notice.rawValue, systemImage: notice.isFault ? "exclamationmark.triangle.fill" : "pause.circle.fill")
                     .font(.subheadline.weight(.heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(notice.isFault ? Palette.onFailure : Palette.onCaution)
+                    .foregroundStyle(foreground)
                     .padding(.horizontal, 12)
                     .frame(height: 34)
-                    .background(notice.isFault ? Palette.failure : Palette.caution, in: .capsule)
+                    .background(background, in: .capsule)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(notice.rawValue)
                     .accessibilityIdentifier("notice")

@@ -129,21 +129,23 @@ struct TripView: View {
     }
 
     private var partialCard: some View {
-        Button { model.perform(.resetPartial) } label: {
-            ValueCard(
-                label: "PARTIEL", value: model.display.partialText, emphasis: .primary,
-                hint: "TOUCHER = REMISE À ZÉRO"
-            )
-        }
-        .buttonStyle(PressableStyle())
-        .sensoryFeedback(.success, trigger: model.readout.partialDistanceMeters) { $1 == 0 && $0 > 0 }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Partiel")
-        .accessibilityValue(model.display.partialText)
-        .accessibilityHint("Remet le partiel à zéro")
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
-        .accessibilityAction { model.perform(.resetPartial) }
-        .accessibilityIdentifier("partial")
+        let card = ValueCard(
+            label: "PARTIEL", value: model.display.partialText, emphasis: .primary, hint: "TOUCHER = REMISE À ZÉRO"
+        )
+        let button = Button { model.perform(.resetPartial) } label: { card }
+            .buttonStyle(PressableStyle())
+            .sensoryFeedback(.success, trigger: model.readout.partialDistanceMeters) { (old: Double, new: Double) in
+                new == 0 && old > 0
+            }
+        return button
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Partiel")
+            .accessibilityValue(model.display.partialText)
+            .accessibilityHint("Remet le partiel à zéro")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityAction { model.perform(.resetPartial) }
+            .accessibilityIdentifier("partial")
     }
 
     private var totalCard: some View {
@@ -183,16 +185,17 @@ struct TripView: View {
     /// PAUSE est plus discret : la commande pleine est celle qui fait compter.
     private func sessionButton(height: CGFloat) -> some View {
         let isRunning = model.readout.sessionState == .running
-        return Button { model.perform(.sessionAction) } label: {
-            Label(model.display.sessionActionText, systemImage: isRunning ? "pause.fill" : "play.fill")
-                .font(.title.weight(.heavy))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: height)
-                .foregroundStyle(isRunning ? Palette.accent : Palette.onAccent)
-                .background(isRunning ? Palette.card : Palette.accent, in: .rect(cornerRadius: 18))
-                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Palette.accent, lineWidth: 2) }
-        }
+        let foreground = isRunning ? Palette.accent : Palette.onAccent
+        let background = isRunning ? Palette.card : Palette.accent
+        let label = Label(model.display.sessionActionText, systemImage: isRunning ? "pause.fill" : "play.fill")
+            .font(.title.weight(.heavy))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .foregroundStyle(foreground)
+            .background(background, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Palette.accent, lineWidth: 2) }
+        return Button { model.perform(.sessionAction) } label: { label }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(model.display.sessionActionText)
         .accessibilityIdentifier("sessionAction")
