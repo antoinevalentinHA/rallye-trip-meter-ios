@@ -1,0 +1,138 @@
+LE-01	locationengine_v0_1	LocationEngine ne calcule jamais de distance métier.
+LE-02	locationengine_v0_1	LocationEngine ne valide jamais la qualité métier d'une position (rôle de DistanceEngine).
+LE-03	locationengine_v0_1	LocationEngine ne suppose jamais une cadence GPS régulière ; il mesure l'intervalle réel.
+LE-04	locationengine_v0_1	Aucune règle de sûreté du système ne repose sur une cadence GPS garantie.
+LE-05	locationengine_v0_1	LocationEngine fournit native_speed_kmh chaque fois que l'API la fournit, sinon null.
+LE-06	locationengine_v0_1	LocationEngine ne fabrique jamais une vitesse ou une précision absente.
+LE-07	locationengine_v0_1	last_gps_timestamp est mis à jour à chaque position reçue, valide ou non.
+LE-08	locationengine_v0_1	LocationEngine n'écrit jamais last_valid_position.
+LE-08b	locationengine_v0_1	LocationEngine écrit uniquement last_gps_timestamp ; jamais gps_status, last_valid_position, distance_reference_dirty, les compteurs, ni session_state.
+LE-09	locationengine_v0_1	La détection de perte GPS repose sur un timer actif, pas sur l'attente d'un événement.
+LE-10	locationengine_v0_1	LocationEngine ne marque jamais distance_reference_dirty directement ; il émet GPS_DISCONTINUITY.
+LE-11	locationengine_v0_1	Toute discontinuité d'acquisition produit un événement GPS_DISCONTINUITY.
+LE-12	locationengine_v0_1	Session ACTIVE ou PAUSED implique un foreground service avec notification persistante.
+LE-13	locationengine_v0_1	Le service de localisation respecte foregroundServiceType=location et les permissions Android 14+.
+LE-14	locationengine_v0_1	LocationEngine ne demande jamais les permissions lui-même ; il signale, l'UI orchestre.
+LE-15	locationengine_v0_1	L'horodatage utilisé est monotone, jamais l'horloge murale.
+LE-16	locationengine_v0_1	En STOPPED, l'acquisition et le watchdog sont arrêtés.
+DE-01	distanceengine_v0_1_2	DistanceEngine ne modifie jamais directement les compteurs.
+DE-02	distanceengine_v0_1_2	DistanceEngine ne produit jamais de distance négative.
+DE-03	distanceengine_v0_1_2	Aucune distance n’est produite sans position de référence valide.
+DE-04	distanceengine_v0_1_2	La première position valide produit toujours REFERENCE_ONLY.
+DE-05	distanceengine_v0_1_2	Une position rejetée ne devient jamais position de référence.
+DE-06	distanceengine_v0_1_2	Une position avec précision > seuil dégradé ne produit jamais de distance.
+DE-07	distanceengine_v0_1_2	Une distance dont la vitesse calculée dépasse max_speed_kmh est rejetée.
+DE-08	distanceengine_v0_1_2	Aucune distance n’est produite en STOPPED.
+DE-09	distanceengine_v0_1_2	Aucune distance n’est produite en PAUSED.
+DE-10	distanceengine_v0_1_2	Après pause, la reprise impose une nouvelle référence.
+DE-11	distanceengine_v0_1_2	Après perte GPS, la récupération impose une nouvelle référence.
+DE-12	distanceengine_v0_1_2	DistanceEngine ne rattrape jamais une distance perdue.
+DE-13	distanceengine_v0_1_2	DistanceEngine ne compense jamais silencieusement une absence GPS.
+DE-14	distanceengine_v0_1_2	La calibration n’est pas appliquée dans DistanceEngine en v0.1.
+DE-15	distanceengine_v0_1_2	Le statut GPS peut être mis à jour même sans distance produite.
+DE-16	distanceengine_v0_1_2	Les micro-déplacements sous seuil ne sont pas ajoutés aux compteurs.
+DE-17	distanceengine_v0_1_2	Un timestamp non monotone est toujours rejeté.
+DE-18	distanceengine_v0_1_2	Les coordonnées invalides sont toujours rejetées.
+DE-19	distanceengine_v0_1_2	Les décisions sont explicites : ACCEPTED, REFERENCE_ONLY, REJECTED ou GPS_STATUS_ONLY.
+DE-20	distanceengine_v0_1_2	Toute décision rejetée doit pouvoir fournir une raison technique.
+DE-21	distanceengine_v0_1_2	Un saut au-delà du seuil dynamique plausible est rejeté (DISTANCE_TOO_LARGE), sans condition de vitesse. (C1)
+DE-22	distanceengine_v0_1_2	En état stationnaire détecté par vitesse native (< seuil_stationnaire), aucune distance n'est produite. (A3)
+DE-23	distanceengine_v0_1_2	Une décision REFERENCE_ONLY pour micro-déplacement ou stationnaire porte speed_kmh = 0. (C5)
+DE-24	distanceengine_v0_1_2	La vitesse d'affichage est native_speed_kmh si fiable, sinon calculated_speed_kmh ; nulle sous seuil_stationnaire. (A2)
+DE-25	distanceengine_v0_1_2	max_location_age_ms (fraîcheur reçue) et gps_lost_after_ms (absence de réception) ne sont jamais fusionnés. (C2)
+I-01	tripstate_v0_1_2	session_state ∈ {STOPPED, ACTIVE, PAUSED}
+I-02	tripstate_v0_1_2	total_distance_m >= 0
+I-03	tripstate_v0_1_2	stage_distance_m >= 0
+I-04	tripstate_v0_1_2	speed_kmh >= 0
+I-05	tripstate_v0_1_2	total_distance_m ne diminue jamais sans correction explicite, reset total confirmé ou SET_TOTAL_DISTANCE confirmé
+I-05b	tripstate_v0_1_2	SET_TOTAL_DISTANCE est l'unique commande pouvant réduire total_distance_m ; cette diminution est volontaire, journalisée (TOTAL_SET) et soumise à confirmation. (M3)
+I-06	tripstate_v0_1_2	stage_distance_m ne diminue jamais sans correction explicite, reset étape ou reset total confirmé
+I-07	tripstate_v0_1_2	resetStage ne modifie jamais total_distance_m
+I-08	tripstate_v0_1_2	correctStage ne modifie jamais total_distance_m
+I-09	tripstate_v0_1_2	correctTotal ne modifie jamais stage_distance_m
+I-10	tripstate_v0_1_2	aucune distance n’est ajoutée hors session ACTIVE
+I-11	tripstate_v0_1_2	pauseSession fige les distances
+I-12	tripstate_v0_1_2	resumeSession ne rattrape jamais la distance parcourue pendant la pause
+I-13	tripstate_v0_1_2	stopSession conserve les distances
+I-14	tripstate_v0_1_2	resetTotal remet total_distance_m et stage_distance_m à zéro
+I-15	tripstate_v0_1_2	calibration_factor > 0
+I-16	tripstate_v0_1_2	calibration_factor n’est pas rétroactif en v0.1
+I-17	tripstate_v0_1_2	après restauration d’une session ACTIVE interrompue, l’état restauré est PAUSED
+I-18	tripstate_v0_1_2	toute correction utilisateur est journalisée
+I-19	tripstate_v0_1_2	last_valid_position n’est jamais mise à jour par une position GPS rejetée
+I-20	tripstate_v0_1_2	TripState est persisté après chaque mutation métier
+I-21	tripstate_v0_1_2	last_gps_timestamp est écrit uniquement par LocationEngine ; aucune commande TripController ni décision DistanceEngine ne l'écrit. (G4)
+TC-01	tripcontroller_v0_1_2	L’UI ne modifie jamais TripState directement.
+TC-02	tripcontroller_v0_1_2	Toute commande utilisateur passe par TripController.
+TC-03	tripcontroller_v0_1_2	Toute commande retourne un CommandResult explicite.
+TC-04	tripcontroller_v0_1_2	Toute mutation métier appliquée est persistée.
+TC-05	tripcontroller_v0_1_2	Une commande refusée ne modifie jamais TripState.
+TC-06	tripcontroller_v0_1_2	Une commande idempotente répétée ne modifie pas inutilement TripState.
+TC-07	tripcontroller_v0_1_2	RESET_TOTAL exige une confirmation utilisateur.
+TC-08	tripcontroller_v0_1_2	RESET_TOTAL remet total_distance_m et stage_distance_m à zéro.
+TC-09	tripcontroller_v0_1_2	RESET_STAGE ne modifie jamais total_distance_m.
+TC-10	tripcontroller_v0_1_2	CORRECT_STAGE ne modifie jamais total_distance_m.
+TC-11	tripcontroller_v0_1_2	CORRECT_TOTAL ne modifie jamais stage_distance_m.
+TC-12	tripcontroller_v0_1_2	SET_CALIBRATION exige une valeur strictement positive.
+TC-13	tripcontroller_v0_1_2	Une distance ACCEPTED n’est appliquée que si session_state = ACTIVE.
+TC-14	tripcontroller_v0_1_2	Aucune distance issue du GPS n’est appliquée en PAUSED.
+TC-15	tripcontroller_v0_1_2	Aucune distance issue du GPS n’est appliquée en STOPPED.
+TC-16	tripcontroller_v0_1_2	Après pause, reprise, stop, start ou reset total, la référence distance est marquée dirty.
+TC-17	tripcontroller_v0_1_2	Une session ACTIVE restaurée après interruption est convertie en PAUSED.
+TC-18	tripcontroller_v0_1_2	Les actions destructrices sont protégées.
+TC-19	tripcontroller_v0_1_2	Les corrections utilisateur sont toujours journalisées.
+TC-20	tripcontroller_v0_1_2	Le contrôleur ne calcule jamais lui-même une distance GPS.
+TC-21	tripcontroller_v0_1_2	Sur REFERENCE_ONLY portant speed_kmh = 0, le contrôleur applique speed_kmh = 0. (C5)
+TC-22	tripcontroller_v0_1_2	L'état mémoire est la source de vérité ; un échec de persistance ne provoque jamais de rollback de l'affichage. (A4)
+TC-23	tripcontroller_v0_1_2	Les mutations métier explicites sont persistées immédiatement ; l'accumulation GPS est throttlée. (A4)
+TC-24	tripcontroller_v0_1_2	SET_TOTAL_DISTANCE est l'unique commande pouvant réduire total_distance_m. (M3)
+TD-01	tripdisplay_v0_1_2	TripDisplay ne modifie jamais TripState directement.
+TD-02	tripdisplay_v0_1_2	Toute action utilisateur est transmise à TripController.
+TD-03	tripdisplay_v0_1_2	L’écran principal affiche toujours partiel, total, vitesse, GPS et état session.
+TD-04	tripdisplay_v0_1_2	Le compteur PARTIEL est visuellement prioritaire (plus gros chiffre de l'écran).
+TD-05	tripdisplay_v0_1_2	Les corrections partiel visibles ne modifient jamais le total.
+TD-06	tripdisplay_v0_1_2	RESET_TOTAL n’est jamais déclenchable sans confirmation.
+TD-07	tripdisplay_v0_1_2	Les actions destructrices ne sont pas en accès principal direct.
+TD-08	tripdisplay_v0_1_2	Le statut GPS est toujours visible.
+TD-09	tripdisplay_v0_1_2	Une alerte GPS ne masque jamais les compteurs.
+TD-10	tripdisplay_v0_1_2	La couleur ne doit jamais être le seul indicateur d’état.
+TD-11	tripdisplay_v0_1_2	En ACTIVE et PAUSED, l’écran reste allumé.
+TD-12	tripdisplay_v0_1_2	En PAUSED, la vitesse affichée est 0 km/h.
+TD-13	tripdisplay_v0_1_2	La rotation écran ne réinitialise jamais l’état.
+TD-14	tripdisplay_v0_1_2	Les boutons critiques sont textuels, pas seulement iconographiques.
+TD-15	tripdisplay_v0_1_2	Les valeurs de distance sont affichées en km avec deux décimales.
+TD-16	tripdisplay_v0_1_2	La vitesse est affichée en km/h sans décimale.
+TD-17	tripdisplay_v0_1_2	Les messages utilisateur sont courts et non bloquants, sauf confirmation.
+TD-18	tripdisplay_v0_1_2	Le mode paysage est prioritaire.
+TD-19	tripdisplay_v0_1_2	L’interface doit rester lisible en plein jour et de nuit.
+TD-20	tripdisplay_v0_1_2	Aucune animation ne doit nuire à la lecture.
+TD-21	tripdisplay_v0_1_2	TripDisplay lit TripState à cadence fixe (3 Hz), sans redessiner à chaque point GPS. (M5)
+TD-22	tripdisplay_v0_1_2	TripDisplay affiche speed_kmh telle quelle, sans appliquer de seuil ni de recalcul. (A2)
+TD-23	tripdisplay_v0_1_2	Le libellé d'affichage du compteur partiel est PARTIEL ; le champ interne reste stage_distance_m. (D1)
+TD-24	tripdisplay_v0_1_2	Les corrections rapides du partiel (reset, ±10 m, ±100 m) sont des commandes principales, en zones tactiles larges et espacées utilisables avec gants. (D3, D4)
+TD-25	tripdisplay_v0_1_2	Aucune commande essentielle n'est accessible uniquement par un geste fin ou caché ; aucune action dangereuse n'est en accès direct ni adjacente aux corrections rapides. (D4)
+I-VERDICT	gps_accumulation_filter_v0_1	toute application retourne exactement un verdict de l'énumération fermée (`apply_*_mirrors*` dans `GpsAccumulationFilterContractTest`).
+I-GEL-ARRÊT	gps_accumulation_filter_v0_1	en STATIONARY gaté, aucune accumulation et ancre gelée au centre (`stationaryState_gatesDriftAndFreezesAnchor`, `stationaryDrift_isNotAccumulated_andAnchorStaysFrozen`).
+I-AVANCE-MOUV	gps_accumulation_filter_v0_1	en MOVING, l'ancre avance vers l'échantillon courant **même sur rejet** (`movingState_advancesAnchorEvenWhenSampleRejected`, `movingState_advancesAnchorOnAcceptedSegment`).
+I-CRÉDIT-DÉPART	gps_accumulation_filter_v0_1	à la bascule STATIONARY→MOVING, le segment de départ est crédité depuis le centre (le mouvement initial n'est pas perdu) (`sustainedDeparture_transitionsToMoving_afterHysteresis_andCreditsDeparture`).
+I-RETOUR-ARRÊT	gps_accumulation_filter_v0_1	un mouvement qui s'immobilise durablement rebascule en STATIONARY (`sustainedStillness_whileMoving_transitionsBackToStationary`).
+I-DÉMARRAGE	gps_accumulation_filter_v0_1	la première application est STATIONARY et se centre sur le premier échantillon (`firstApply_isStationary_andCentersOnFirstSample`).
+I-MIROIR-PRIMITIVE	gps_accumulation_filter_v0_1	en MOVING, le filtre reproduit la primitive de garde par paire (`movingState_mirrorsPrimitive_andAdvancesAnchor`, `apply_*_mirrors*`).
+I-TUNING-FIGÉ	gps_accumulation_filter_v0_1	les valeurs par défaut de `FilterTuning` reproduisent les constantes historiques ; tout changement casse un test verrou (`defaultTuning_reproducesHistoricalConstants`, `engineWithDefaultTuning_matchesExplicitHistoricalTuning` dans `FilterTuningTest`).
+I-SEP	gps_accumulation_filter_v0_1	le filtre n'applique jamais le coefficient utilisateur ; celui-ci est appliqué exclusivement à l'affichage (`TripDisplayMapper`, couvert par `TripDisplayMapperTest`). Voir §0.
+I-TRANSPORT	gps_accumulation_filter_v0_1	`TripRuntime` transporte `FilterState` sans le lire pour décider ; seul `result.nextState` fait avancer l'ancre (`TripRuntimeFilterStateTest`).
+JSONL-I1	observabilite_jsonl_v0_1	version portée
+JSONL-I2	observabilite_jsonl_v0_1	discriminant
+JSONL-I3	observabilite_jsonl_v0_1	schéma plat
+JSONL-I4	observabilite_jsonl_v0_1	clés stables
+JSONL-I5	observabilite_jsonl_v0_1	doubles finis
+JSONL-I6	observabilite_jsonl_v0_1	un verdict par tick
+JSONL-I7	observabilite_jsonl_v0_1	round-trip sans perte
+JSONL-I8	observabilite_jsonl_v0_1	énumérations fermées
+JSONL-I9	observabilite_jsonl_v0_1	meta au plus une, première gardée
+JSONL-C1	observabilite_jsonl_v0_1	bump de version pour tout changement cassant.
+JSONL-C2	observabilite_jsonl_v0_1	ajout de clé : toléré sans bump, sous condition.
+JSONL-C3	observabilite_jsonl_v0_1	suppression / renommage / changement de type d'un champ obligatoire : cassant
+JSONL-C4	observabilite_jsonl_v0_1	extension d'une énumération : schéma-affectante.
+JSONL-C5	observabilite_jsonl_v0_1	nullabilité : contractuelle.
+JSONL-C6	observabilite_jsonl_v0_1	corpus = artefacts v1.

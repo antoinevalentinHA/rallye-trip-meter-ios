@@ -1,0 +1,3 @@
+# Référence normative et exécutable du portage. Lu par build.sh et par la CI.
+REPOSITORY=https://github.com/antoinevalentinHA/rallye-trip-meter-android.git
+COMMIT=5eadd08a95d83d384efaa2776e99a138e55c6758

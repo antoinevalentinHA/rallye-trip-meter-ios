@@ -1,0 +1,132 @@
+name: Application iOS
+
+# Ne tourne que si l'application, le cœur ou cette chaîne changent.
+on:
+  pull_request:
+    paths: &chemins
+      - App/**
+      - Config/**
+      - Packages/**
+      - RallyeTripMeter.xcodeproj/**
+      - conformance/**
+      - tools/simulateur.sh
+      - .github/workflows/ios.yml
+  push:
+    branches: [main]
+    paths: *chemins
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un exécuteur macOS peut se faire attendre : un passage commencé va à son terme.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  simulateur:
+    name: ${{ matrix.nom }}
+    # Mac Intel : le 30 décembre 2026, les exécuteurs arm64 (macos-15) n'étaient pas
+    # attribués, faute de capacité. L'application compilée pour iPhone reste arm64.
+    runs-on: macos-15-intel
+    # Deux versions d'iOS sont couvertes : 18.5 et 26.2. Les parcours tournent sur la
+    # seconde, car le simulateur 18.5 ne livre qu'une position ; ils comprennent aussi
+    # l'essai de disposition. Les autres tailles d'écran passent sur la première, bien
+    # moins lente sur ces machines.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - campagne: unitaires
+            xcode: "16.4"
+            nom: Tests du cœur, conformité et application sur iOS
+          - campagne: interface
+            xcode: "26.3"
+            nom: Parcours sur simulateur
+          - campagne: petit
+            xcode: "16.4"
+            nom: Disposition sur petit iPhone
+          - campagne: grand
+            xcode: "16.4"
+            nom: Disposition sur grand iPhone
+          - campagne: iphone
+            xcode: "26.3"
+            nom: Compilation pour iPhone (non signée) et banc sur macOS
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler pour simulateur
+        if: ${{ matrix.campagne != 'iphone' }}
+        run: tools/simulateur.sh compiler
+      - name: ${{ matrix.nom }}
+        if: ${{ matrix.campagne != 'iphone' }}
+        id: essais
+        run: tools/simulateur.sh ${{ matrix.campagne }}
+      - name: Extraire les captures
+        if: ${{ !cancelled() && steps.essais.outcome != 'skipped' && matrix.campagne != 'unitaires' && matrix.campagne != 'iphone' }}
+        run: tools/simulateur.sh captures
+      - name: Compiler pour iPhone (Release, non signé)
+        if: ${{ matrix.campagne == 'iphone' }}
+        run: tools/simulateur.sh compiler-iphone
+      - name: Banc de conformité sur la bibliothèque mathématique d'Apple
+        if: ${{ !cancelled() && matrix.campagne == 'iphone' }}
+        run: |
+          swift run -c release --package-path Packages/TripMeterCore tripmeter-conformance conformance \
+            --report reports/conformite-macos.md
+          head -20 reports/conformite-macos.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: qualification-${{ matrix.campagne }}
+          path: |
+            reports/
+            !reports/*.xcresult
+          if-no-files-found: ignore
+      - name: Résultats détaillés en cas d'échec
+        uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: xcresult-${{ matrix.campagne }}
+          path: reports/*.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Les artefacts expirent et demandent un compte GitHub : les dernières captures sont
+  # aussi consultables sur la branche « captures », sans historique.
+  captures:
+    name: Publier les captures
+    needs: simulateur
+    if: ${{ !cancelled() && contains(fromJSON('["success", "failure"]'), needs.simulateur.result) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qualification-*
+          merge-multiple: true
+          path: qualification
+      - name: Pousser la branche captures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          shopt -s nullglob
+          images=(qualification/captures/*.png)
+          [[ ${#images[@]} -gt 0 ]] || { echo "Aucune capture à publier"; exit 0; }
+          mkdir publication && cp "${images[@]}" publication/ && cd publication
+          {
+            echo "# Captures du simulateur iOS"
+            echo
+            echo "Produites par les tests d'interface sur le commit \`$SOURCE\`, exécution [$GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            for image in *.png; do printf '\n## %s\n\n![%s](%s)\n' "${image%.png}" "${image%.png}" "$image"; done
+          } > README.md
+          git init -q -b captures
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Captures de $SOURCE"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" captures

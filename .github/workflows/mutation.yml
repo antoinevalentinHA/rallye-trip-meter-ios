@@ -1,0 +1,39 @@
+name: Mutation
+
+# Vérifie que les tests échouent quand une règle critique est violée.
+on:
+  pull_request:
+    paths:
+      - Packages/TripMeterCore/**
+      - conformance/**
+      - tools/mutation.py
+      - .github/workflows/mutation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    name: Mutation ciblée du cœur (${{ matrix.part }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/mutation.py --jobs 2 --part ${{ matrix.part }}/4 --report reports/mutation.md
+      - if: ${{ !cancelled() }}
+        run: cat reports/mutation.md | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mutation-${{ matrix.part }}
+          path: reports/
+          if-no-files-found: ignore
