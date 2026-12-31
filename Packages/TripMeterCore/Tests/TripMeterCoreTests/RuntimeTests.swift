@@ -366,6 +366,19 @@ struct MissingDistanceTests {
         #expect(abs(bench.total - 300 - 300 - 120) < 0.01)
     }
 
+    @Test("Positions retenues 4 s puis livrées d'un bloc : tout est compté, aucune alerte")
+    func shortBatch() {
+        let bench = driving()
+        let before = bench.total
+        bench.tick(4)
+        for age in [Int64(3_100), 2_100, 1_100, 100] {
+            bench.north += 15
+            bench.fix(age: age)
+        }
+        #expect(abs(bench.total - before - 60) < 0.01)
+        #expect(incident(bench) == nil)
+    }
+
     @Test("Un trou pendant une pause ne concerne pas la mesure")
     func gapWhilePaused() {
         let bench = driving()

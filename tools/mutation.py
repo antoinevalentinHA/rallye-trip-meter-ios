@@ -135,7 +135,7 @@ MUTANTS = [
     ("A-10 aucune position, rien d'annoncé", LOSSES, "pendingMeters = .infinity", "pendingMeters = 0.0"),
     ("A-10 heure avancée prise pour un trajet", LOSSES, "elapsed = min(elapsed, date - previous)", "elapsed = date - previous"),
     ("A-10 heure reculée prise pour un court trajet", LOSSES, ", outcome.verdict != .rejectedImplausibleJump {\n                elapsed", " {\n                elapsed"),
-    ("A-10 lot livré en retard pris pour une minute de route", LOSSES, "                elapsed = min(elapsed, date - previous)\n", ""),
+    ("A-10 positions livrées d'un bloc prises pour une perte", LOSSES, "                elapsed = min(elapsed, date - previous)\n", ""),
     ("A-10 distance créditée comptée comme perdue", LOSSES, "            (pendingMeters, countedUpTo) = (0.0, sample)\n", "            countedUpTo = sample\n"),
     ("A-10 aller et retour tus", LOSSES, "{ keepPending(remaining) } else", "{ pendingMeters = 0.0 } else"),
     ("Copie entamée laissée en place", STORE, "try? FileManager.default.removeItem(at: free)", "_ = free"),
