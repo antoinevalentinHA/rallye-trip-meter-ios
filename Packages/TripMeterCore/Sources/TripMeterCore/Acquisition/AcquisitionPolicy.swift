@@ -30,10 +30,11 @@ public struct AcquisitionPolicy: Equatable, Sendable {
     /// perdre toute la distance ou, si la vitesse est fausse, croire à un départ.
     public var ambiguousSpeedMetersPerSecond = 0.5..<1.56
     public var maxAmbiguousSamples = 3
-    /// Distance perdue que l'écran annonce : 30 m, plus 1 % de la distance comptée. En
-    /// dessous, l'alerte s'afficherait à chaque manœuvre et ne serait plus lue.
+    /// Distance perdue que l'écran annonce, au-delà de l'écart ordinaire du compteur. Plus
+    /// bas, l'alerte s'afficherait à chaque manœuvre et ne serait plus lue.
     public var lossAlertMeters = 30.0
-    public var lossAlertShare = 0.01
+    /// Écart ordinaire : 1 % de la distance comptée, pour les virages coupés.
+    public var ordinaryLossShare = 0.01
     /// Attente ordinaire d'une position livrée chaque seconde, jusqu'à 1 s après sa date.
     public var ordinarySilenceMillis: Int64 = 2_000
     /// Écart ordinaire entre un segment compté et la vitesse reçue.

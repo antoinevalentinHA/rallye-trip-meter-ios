@@ -77,8 +77,7 @@ public final class TripRuntime {
     /// n'était pas encore confirmé. Le filtre les créditera d'un bloc : elles seront
     /// retirées du compteur remis à zéro.
     private var beforeReset = (partial: 0.0, total: 0.0)
-    /// Une estimation par phase active.
-    private var losses: LossEstimator?
+    private var losses: LossEstimator
     private var unreportedReset: ReferenceResetReason?
     private var lastTickAtMillis: Int64?
     private var hasPersistenceFailure = false
@@ -94,6 +93,7 @@ public final class TripRuntime {
         self.clock = clock
         admission = SampleAdmission(policy: policy)
         monitor = SignalMonitor(policy: policy)
+        losses = LossEstimator(policy: policy)
         state = TripState()
         restore()
     }
@@ -123,13 +123,14 @@ public final class TripRuntime {
         let previousSession = state.sessionState
         state = TripController.apply(command, to: state)
         // L'équipage a la main. Seule une correction ne vaut pas reprise de session.
-        if incident == .missingDistance { losses?.acknowledge() }
+        if incident == .missingDistance { losses.clear() }
         if [.sessionAction, .stop, .newRun].contains(command) || incident == .missingDistance { incident = nil }
         switch command {
         case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation
         case .resetTotal: beforeReset.total = distanceAwaitingConfirmation
         case .newRun:
             resetReference(.newRun)
+            losses.clear()
             if state.sessionState == .running { beginMeasuring() }
         default: break
         }
@@ -149,17 +150,18 @@ public final class TripRuntime {
     private func beginMeasuring() {
         let now = clock.monotonicMillis
         admission.beginMeasuring(atMonotonicMillis: now)
-        losses = LossEstimator(policy: policy, atMillis: now)
+        losses.begin(atMillis: now)
     }
 
     private func sessionDidChange(from previous: SessionState) {
         if previous == .running {
-            losses?.finish(atMillis: clock.monotonicMillis)
+            losses.finish(atMillis: clock.monotonicMillis)
             reviewLosses()
         }
         switch state.sessionState {
         case .running:
             resetReference(previous == .stopped ? .sessionStart : .resume)
+            if previous == .stopped { losses = LossEstimator(policy: policy) }
             beginMeasuring()
             lastTickAtMillis = clock.monotonicMillis
             monitor.start()
@@ -188,6 +190,7 @@ public final class TripRuntime {
             if let reset = decision.reset { resetReference(reset) }
             if let sample = decision.sample {
                 monitor.didAdmit(sample, isMeasured: decision.outcome == .measured, atMillis: now)
+                losses.didReceive(sample, atMillis: now)
             }
         case .accuracyTooPoor, .invalidCoordinates:
             let accuracy = fix.horizontalAccuracy
@@ -237,7 +240,7 @@ public final class TripRuntime {
         if let sample {
             lastMeasured = sample
             if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
-            losses?.didMeasure(sample, outcome, atMillis: clock.monotonicMillis)
+            losses.didMeasure(sample, outcome, atMillis: clock.monotonicMillis)
             reviewLosses()
         }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,
@@ -255,7 +258,7 @@ public final class TripRuntime {
     }
 
     private func reviewLosses() {
-        if losses?.isSignificant == true { incident = incident ?? .missingDistance }
+        if losses.isSignificant { incident = incident ?? .missingDistance }
     }
 
     /// Relecture d'une position déjà traitée : aucun effet sur le filtre, y compris à

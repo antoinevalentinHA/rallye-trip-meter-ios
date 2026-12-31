@@ -52,9 +52,13 @@ struct TruthTests {
         /// positions. Sur la sortie entière, un excès à la reprise serait masqué par la perte
         /// à la pause.
         var worstExcess = 0.0
-        /// L'écran a annoncé que la distance n'était pas, ou pas toute, comptée.
-        var wasWarned: Bool { !warnings.isEmpty }
-        var warnings: Set<String> = []
+        /// Plus grande perte entre START ou REPRISE et PAUSE, au-delà du seuil d'alerte du
+        /// contrat, que l'écran n'a pas annoncée pendant cette phase.
+        var worstSilentLoss = 0.0
+        /// Distance réellement perdue quand « DISTANCE INCOMPLÈTE » s'est affiché, la première fois.
+        var lossAtFirstAlert: Double?
+        /// L'écran a annoncé, au moins une fois, que la distance n'était pas toute comptée.
+        var wasWarned = false
         var lowestCounter = 0.0
 
         init(seed: UInt64, _ hazards: Hazards) {
@@ -67,7 +71,8 @@ struct TruthTests {
             var silentUntil = hazards.searching
             var suspended: [Fix] = []
             var onTheWay: [Fix] = []
-            var phaseStart = (path: 0.0, total: 0.0)
+            var phaseStart = (path: 0.0, total: 0.0, truth: 0.0, allowance: 0.0)
+            var (phaseWarned, lastSpeed) = (false, 0.0)
             bench.clock.wallMillis += hazards.clockError
             func gpsNow() -> Int64 { hazards.datedByPhone ? bench.clock.wallMillis : bench.clock.monotonicMillis + epoch }
             func deliver(_ fix: Fix) {
@@ -77,16 +82,36 @@ struct TruthTests {
                     latitude: position.latitude, longitude: position.longitude, timestampMillis: fix.dated,
                     horizontalAccuracy: 12, speed: hasSpeed ? fix.speed : -1, speedAccuracy: hasSpeed ? 0.5 : -1
                 ))
+                if hasSpeed { lastSpeed = fix.speed }
                 guard bench.runtime.state.sessionState == .running else { return }
                 // Une position en cache peut précéder le départ : rien n'est encore parcouru.
                 let traveled = max(0, fix.path - phaseStart.path)
                 worstExcess = max(worstExcess, bench.total - phaseStart.total - traveled)
             }
+            func look() {
+                let readout = bench.runtime.readout
+                if readout.incident == .missingDistance { lossAtFirstAlert = lossAtFirstAlert ?? truth - bench.total }
+                let isDegraded = if case .degraded = readout.signal { true } else { false }
+                if isDegraded || readout.incident != nil || readout.isDistanceUncertain { phaseWarned = true }
+            }
+            func endPhase(allowance: Double) {
+                look()
+                let lost = truth - phaseStart.truth - (bench.total - phaseStart.total)
+                let allowed = phaseStart.allowance + allowance + 30 + 0.01 * (truth - phaseStart.truth)
+                if !phaseWarned { worstSilentLoss = max(worstSilentLoss, lost - allowed) }
+                wasWarned = wasWarned || phaseWarned
+            }
             func toggleSession() {
+                let wasRunning = bench.runtime.state.sessionState == .running
+                // Limite connue (ETAT.md) : arrêté, puis reparti sans signal. Seuls « — » et,
+                // après 10 s, « GPS PERDU » le disaient.
+                if wasRunning, lastSpeed < 0.5, bench.runtime.readout.speedMetersPerSecond == nil { phaseWarned = true }
                 bench.runtime.perform(.sessionAction)
-                let isRunning = bench.runtime.state.sessionState == .running
-                tolerance += isRunning ? 5 + 1.5 * speed : Double(1 + hazards.lag) * speed
-                phaseStart = (path, bench.total)
+                let allowance = wasRunning ? Double(1 + hazards.lag) * speed : 5 + 1.5 * speed
+                tolerance += allowance
+                if wasRunning { return endPhase(allowance: allowance) }
+                phaseStart = (path, bench.total, truth, allowance)
+                phaseWarned = false
             }
 
             toggleSession()
@@ -96,6 +121,7 @@ struct TruthTests {
                 bench.runtime.heartbeat()
                 if second % 60 == 1 { target = [0, 8, 14, 25, 33].randomElement(using: &random)! }
                 if hazards.turns, second % 40 == 5 { turnLeft = [90, 90, -90, -90, 180].randomElement(using: &random)! }
+                let speedBefore = speed
                 speed += max(-3, min(2.5, target - speed))
                 if turnLeft != 0 { // on tourne à 7 m/s au plus, 30° par seconde
                     speed = min(speed, 7)
@@ -103,8 +129,9 @@ struct TruthTests {
                     (heading, turnLeft) = (heading + step, turnLeft - step)
                 }
                 let radians = heading * .pi / 180
-                place = (place.north + speed * cos(radians), place.east + speed * sin(radians))
-                if bench.runtime.state.sessionState == .running { truth += speed }
+                let traveled = (speedBefore + speed) / 2 // accélération constante pendant la seconde
+                place = (place.north + traveled * cos(radians), place.east + traveled * sin(radians))
+                if bench.runtime.state.sessionState == .running { truth += traveled }
                 noise.north = noise.north * 0.95 + 0.31 * hazards.noise * random.gaussian()
                 noise.east = noise.east * 0.95 + 0.31 * hazards.noise * random.gaussian()
 
@@ -136,13 +163,12 @@ struct TruthTests {
                     bench.clock.wallMillis += [-3_600_000, -4_000, -1_500, 2_500, 60_000].randomElement(using: &random)!
                 }
 
-                let readout = bench.runtime.readout
                 lowestCounter = min(lowestCounter, bench.total, bench.partial)
-                guard readout.sessionState == .running else { continue }
-                if case .degraded = readout.signal { warnings.insert("dégradé") }
-                if let incident = readout.incident { warnings.insert("\(incident)") }
-                if readout.isDistanceUncertain { warnings.insert("incertain") }
+                if bench.runtime.state.sessionState == .running { look() }
             }
+            let isSuspended = hazards.suspension && silentUntil >= 900
+            if bench.runtime.state.sessionState == .running, !isSuspended { toggleSession() }
+            wasWarned = wasWarned || phaseWarned
             measured = bench.total
             tolerance += 0.01 * truth
         }
@@ -150,19 +176,21 @@ struct TruthTests {
 
     @Test("Aucune distance perdue ou inventée sans que l'écran le dise", arguments: [
         ("sans aléa", Hazards(), 100),
+        ("pauses", .init(pauses: true), 70),
         ("iPhone en retard de 2 s, positions redonnées", .init(clockError: -2_000, redelivery: true), 100),
         ("iPhone en avance de 4 s, pauses", .init(clockError: 4_000, pauses: true), 0),
         ("iPhone décalé d'une minute, pauses", .init(clockError: 60_000, pauses: true), 0),
-        ("positions livrées 1 s après, pauses", .init(pauses: true, lag: 1), 50),
+        ("positions livrées 1 s après, pauses", .init(pauses: true, lag: 1), 5),
         ("iPhone en retard, livraison lente, pauses", .init(clockError: -2_500, pauses: true, lag: 1), 0),
         ("iPhone en avance, livraison lente, pauses", .init(clockError: 1_500, pauses: true, lag: 1), 0),
         ("position en cache, iPhone en retard", .init(clockError: -4_500, cachedFix: true), 100),
-        ("heure changée en route", .init(clockChange: true, redelivery: true), 0),
-        ("heure changée en route, positions datées par l'iPhone", .init(clockChange: true, datedByPhone: true), 50),
+        ("heure changée en route", .init(clockChange: true, redelivery: true), 90),
+        ("heure changée en route, positions datées par l'iPhone", .init(clockChange: true, datedByPhone: true), 40),
         ("virages, demi-tours", .init(turns: true), 30),
         ("virages, demi-tours, position bruitée", .init(turns: true, noise: 4), 50),
         ("première position tardive", .init(searching: 25), 0),
         ("tunnels et virages", .init(tunnel: true, turns: true), 0),
+        ("tunnels et pauses", .init(tunnel: true, pauses: true), 0),
         ("suspensions", .init(suspension: true), 0),
         ("vitesse absente une fois sur dix", .init(missingSpeed: 0.1), 0),
         ("vitesse absente une fois sur deux", .init(missingSpeed: 0.5), 0),
@@ -180,12 +208,21 @@ struct TruthTests {
                 "\(name), sortie \(index) : \(outing.worstExcess) m comptés sans avoir été parcourus"
             )
             #expect(
+                outing.worstSilentLoss <= 0,
+                "\(name), sortie \(index) : \(outing.worstSilentLoss) m de trop perdus dans une phase, aucune alerte"
+            )
+            // Seuil de 30 m, sur une perte estimée à vitesse constante entre deux positions.
+            #expect(
+                hazards.noise > 0 || (outing.lossAtFirstAlert ?? .infinity) >= 10,
+                "\(name), sortie \(index) : alerte pour \(outing.lossAtFirstAlert ?? 0) m perdus"
+            )
+            #expect(
                 outing.wasWarned || abs(outing.measured - outing.truth) <= outing.tolerance,
                 "\(name), sortie \(index) : \(outing.measured) m comptés, \(outing.truth) m parcourus, aucune alerte"
             )
         }
-        // Une pause pendant un départ non confirmé est annoncée à juste titre. Sans cette
-        // condition, une application toujours en alerte réussirait l'essai.
+        // Sans cette condition, une application toujours en alerte réussirait l'essai. Les
+        // zéros correspondent à des sorties qui perdent toutes vraiment de la distance.
         #expect(outings.count { !$0.wasWarned } >= expectedQuiet, "\(name) : \(outings.count { !$0.wasWarned }) sorties sans alerte")
     }
 }

@@ -458,6 +458,89 @@ struct MissingDistanceTests {
         }
     }
 
+    @Test("A-10 : REPRISE en roulant, signal perdu, première position à un feu ou sans vitesse", arguments: [0.0, -1], [9, 60])
+    func resumeIntoTunnel(speed: Double, wait: Int) {
+        let bench = driving()
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 5)
+        bench.runtime.perform(.sessionAction)
+        bench.tick(wait)
+        #expect(incident(bench) == nil)
+        bench.north += 15 * Double(wait)
+        bench.fix(speed: speed)
+        #expect(incident(bench) == .missingDistance)
+    }
+
+    @Test("A-10 : REPRISE en roulant puis PAUSE sans avoir reçu de position")
+    func resumeThenPause() {
+        let bench = driving()
+        bench.runtime.perform(.sessionAction)
+        bench.drive(seconds: 5)
+        bench.runtime.perform(.sessionAction)
+        bench.tick(9)
+        bench.runtime.perform(.sessionAction)
+        #expect(incident(bench) == .missingDistance)
+    }
+
+    @Test("A-10 : signal perdu pendant la pause, déplacement ambigu annoncé après une longue attente", arguments: [(5, false), (20, true)])
+    func signalLostWhilePaused(wait: Int, isReported: Bool) {
+        let bench = driving()
+        bench.runtime.perform(.sessionAction)
+        bench.tick(30)
+        bench.north += 400
+        bench.runtime.perform(.sessionAction)
+        bench.tick(wait)
+        bench.fix(speed: 0)
+        #expect(incident(bench) == (isReported ? .missingDistance : nil))
+    }
+
+    @Test("A-10 : les pertes s'additionnent d'une phase à l'autre de la session")
+    func lossesAddUpAcrossPauses() {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        for phase in 1...2 {
+            bench.drive(seconds: 1, speed: 20)
+            bench.runtime.perform(.sessionAction)
+            #expect(incident(bench) == (phase == 2 ? .missingDistance : nil)) // 20 m, puis 40 m
+            bench.runtime.perform(.sessionAction)
+            bench.stand(seconds: 5)
+        }
+    }
+
+    @Test("A-10 : heure reculée de 2 s en roulant, positions datées par l'iPhone")
+    func clockSetBackWhileDriving() {
+        let bench = driving()
+        bench.drive(seconds: 60, speed: 25)
+        let (total, north) = (bench.total, bench.north)
+        bench.clock.wallMillis -= 2_000
+        bench.drive(seconds: 5, speed: 25)
+        #expect(bench.north - north - (bench.total - total) > 60)
+        #expect(incident(bench) == .missingDistance)
+    }
+
+    @Test("A-10 : une longue route sans perte n'excuse pas un tunnel")
+    func longRoadThenTunnel() {
+        let bench = driving()
+        bench.drive(seconds: 4_000, speed: 25) // 100 km
+        #expect(incident(bench) == nil)
+        bench.tick(20)
+        bench.north += 500
+        bench.fix(speed: 25)
+        #expect(incident(bench) == .missingDistance)
+    }
+
+    @Test("Téléphone posé sans vitesse reçue : l'ancienne vitesse ne vaut que 3 s")
+    func missingSpeedWhileParked() {
+        let bench = driving()
+        bench.drive(seconds: 1, speed: 3)
+        for second in 0..<120 {
+            bench.tick()
+            bench.north += second.isMultiple(of: 2) ? 1 : -1
+            bench.fix(speed: -1)
+        }
+        #expect(incident(bench) == nil)
+    }
+
     @Test("A-10 : aucune position entre START et PAUSE", arguments: [(5, false), (60, true)])
     func neverMeasured(seconds: Int, isReported: Bool) {
         let bench = Bench()
@@ -577,10 +660,12 @@ struct MissingDistanceTests {
     func freshStart(command: TripCommand) {
         let bench = driving()
         bench.stand(seconds: 20)
-        bench.drive(seconds: 2) // 30 m perdus par la commande : pas tout à fait assez pour l'alerte
+        bench.drive(seconds: 2)
+        bench.runtime.perform(.sessionAction) // 22 m perdus par la pause : pas assez pour l'alerte
+        bench.runtime.perform(.sessionAction)
         bench.runtime.perform(command)
         if command == .stop { bench.runtime.perform(.sessionAction) }
-        bench.drive(seconds: 3)
+        bench.drive(seconds: 1) // 15 m de plus
         #expect(incident(bench) == nil)
         bench.runtime.perform(.sessionAction)
         #expect(incident(bench) == nil)

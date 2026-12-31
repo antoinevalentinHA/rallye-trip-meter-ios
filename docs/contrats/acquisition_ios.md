@@ -56,13 +56,13 @@ Chaque position passe ces contrôles, dans cet ordre, avant d'atteindre le filtr
 **A-5.** L'heure de l'iPhone n'est pas fiable : un équipage la règle parfois sur l'heure officielle du rallye. L'application estime l'écart avec l'heure des positions, et s'en sert pour juger leur âge.
 - L'écart vaut zéro à l'ouverture de l'application et reste connu d'une session à l'autre. Une position qui paraît venir du futur le relève aussitôt : aucune ne précède sa date.
 - Il n'est abaissé que si, pendant 5 s, même la position livrée le plus vite a plus de 2 s de retard. En dessous, rien ne distingue un iPhone en avance d'une livraison lente.
-- Dès que l'écart retenu dépasse 0,2 s, l'application suppose que la position la plus rapide a pu mettre 2 s à arriver, et juge toutes les positions 2 s plus anciennes. Elle perd ainsi 2 à 4 s de route à chaque START ou REPRISE en roulant, mais ne compte pas de distance roulée en pause. La perte est annoncée (A-10).
+- Dès que l'écart retenu dépasse 0,2 s, l'application suppose que la position la plus rapide a pu mettre 2 s à arriver, et juge toutes les positions 2 s plus anciennes. Elle perd ainsi 2 à 4 s de route à chaque START ou REPRISE en roulant, mais ne compte pas de distance roulée en pause. La perte s'ajoute à celles que l'alerte A-10 surveille.
 - Au-delà de 5 s d'écart, toutes les positions paraissent périmées. Le flux est reconnu vivant si, pendant 3 s, ses dates avancent au rythme du temps écoulé, à 1,5 s près, sans silence de plus de 5 s. Une position en cache ou un lot livré en retard ne remplissent pas cette condition.
 - Si l'heure recule en route, la dernière position admise paraît dater de plus d'une seconde dans le futur. La suivante devient alors la nouvelle référence : le compteur ne se fige pas.
 - Si l'écart corrigé révèle que la référence datait d'avant START ou REPRISE, la position suivante la remplace.
 - Si l'iPhone avance de plus de 2 s, les positions reçues dans les premières secondes du premier départ sont refusées, le temps de le constater.
 
-Deux cas restent indiscernables d'un fonctionnement normal. Un iPhone en retard d'une durée inférieure au délai de livraison paraît à l'heure : la distance roulée pendant ce retard, juste avant une REPRISE, est comptée (25 m à 90 km/h pour 1 s, 50 m au plus). Des positions toutes livrées avec plus de 2 s de retard font compter de même ce qui dépasse 2 s.
+Trois cas restent indiscernables d'un fonctionnement normal. Un iPhone en retard d'une durée inférieure au délai de livraison paraît à l'heure : la distance roulée pendant ce retard, juste avant une REPRISE, est comptée (25 m à 90 km/h pour 1 s, 50 m au plus). Des positions toutes livrées avec plus de 2 s de retard font compter de même ce qui dépasse 2 s, et une heure reculée quelques secondes avant une REPRISE jusqu'à 1,5 s de route.
 
 **A-9.** Le filtre ne reçoit jamais plus d'une position par 900 ms. Il a été réglé sur des positions espacées d'une seconde. À 2 Hz, il prendrait une marche rapide pour du surplace et perdrait 21 % de la distance (essai T10). Si l'iPhone livre plus d'une position par seconde, la vitesse sous laquelle rien n'est compté passe de 1,4 à 1,56 m/s.
 
@@ -77,19 +77,21 @@ La machine est conservée à la reprise, comme sur Android : la remettre à l'ar
 
 **A-6.** Après une rupture, la première position admise ne sert que de référence.
 
-**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. L'application compare ce que la vitesse reçue dit avoir été roulé à ce que le filtre a compté. La vitesse suit les virages et reste nulle quand la position dérive à l'arrêt. L'alerte s'affiche dès que la perte cumulée dépasse 30 m, plus 1 % de la distance comptée. Cette estimation ne modifie jamais les compteurs.
+**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. L'application compare ce que la vitesse reçue dit avoir été roulé à ce que le filtre a compté. La vitesse suit les virages et reste nulle quand la position dérive à l'arrêt. Les pertes s'additionnent pendant toute la session, pauses comprises. Chaque distance comptée en retire 1 %, l'écart ordinaire du compteur dans les virages, sans que le cumul descende sous zéro : une longue route sans perte n'excuse pas un tunnel. L'alerte s'affiche au-dessus de 30 m. Un nouveau parcours, ou la commande qui efface l'alerte, remet le cumul à zéro. Cette estimation ne modifie jamais les compteurs.
 
 | Situation | Distance perdue retenue |
 |---|---|
 | Silence, changement d'heure, position aberrante, départ qui n'aboutit pas | durée multipliée par la vitesse moyenne avant et après |
 | Segment compté en ligne droite par-dessus un virage ou un demi-tour | ce que la vitesse donne en plus, au-delà de 5 m |
 | Retour près du point d'arrêt | l'aller et le retour, si la vitesse a atteint 4 m/s ; en dessous, un téléphone posé donne les mêmes valeurs |
-| Première position plus de 2 s après START, REPRISE ou NOUVEAU PARCOURS | l'attente multipliée par la vitesse reçue |
+| Attente de la première position après REPRISE ou NOUVEAU PARCOURS | sa durée multipliée par la vitesse moyenne avant et après |
+| Même attente après START, ou après une REPRISE sans signal depuis plus de 3 s | si elle dépasse 2 s, sa durée multipliée par la vitesse reçue |
+| REPRISE sans signal, puis plus de 10 s d'attente | déplacement depuis la dernière position connue, s'il dépasse 100 m |
 | PAUSE ou arrêt | le départ non confirmé et, après plus de 2 s de silence, sa durée multipliée par la dernière vitesse |
-| PAUSE ou arrêt après plus de 10 s sans aucune position | alerte dans tous les cas |
+| PAUSE ou arrêt après plus de 10 s sans aucune position, ni juste avant la phase | alerte dans tous les cas |
 | Vitesse reçue nulle en roulant | déplacement de plus de 100 m en ligne droite sans rien compter |
 
-Une vitesse absente est remplacée par la dernière connue. Une vitesse inférieure à 0,5 m/s vaut zéro.
+Une vitesse absente est remplacée par la dernière reçue pendant 3 s, puis vaut zéro. Une vitesse inférieure à 0,5 m/s vaut zéro.
 
 ## 6. Surveillance
 

@@ -30,12 +30,14 @@ Réception GPS réelle, écran verrouillé, consommation, chaleur, lecture en pl
 **Mesure, propres à iOS**
 
 - La distance parcourue sans signal n'est jamais comblée, ni un lot de positions livré en retard après une suspension. Une perte de signal, un changement d'heure, une pause ou un arrêt dans les 8 s qui suivent un départ fait perdre ce début de trajet.
-- « DISTANCE INCOMPLÈTE » annonce ces pertes dès qu'elles dépassent au total 30 m, plus 1 % de la distance comptée. En dessous, rien ne s'affiche. Trois pertes plus grandes peuvent rester muettes :
-  - des avancées à moins de 14 km/h, annoncées seulement après une centaine de mètres ;
-  - un véhicule arrêté qui perd le signal, repart, puis touche PAUSE ou STOP avant de l'avoir retrouvé : seul « GPS PERDU » était affiché ;
-  - les deux dernières secondes avant une PAUSE en roulant, si les positions arrivent en retard.
-- L'alerte peut aussi s'afficher à tort si le GPS donne une vitesse fausse de plus de 14 km/h à l'arrêt.
-- Si l'heure de l'iPhone est fausse, chaque START et chaque REPRISE en roulant perd 2 à 4 s de route. Même alerte.
+- « DISTANCE INCOMPLÈTE » s'affiche quand les pertes cumulées dépassent 30 m ([A-10](contrats/acquisition_ios.md)). En dessous, ou si elles restent inférieures à 1 % de la distance comptée, rien ne s'affiche. Des pertes plus grandes peuvent rester muettes :
+  - première position reçue à l'arrêt après un START donné en roulant sans signal : seul « GPS RECHERCHE » était affiché ;
+  - véhicule arrêté qui perd le signal, repart, puis touche PAUSE ou STOP avant de l'avoir retrouvé : seuls la vitesse « — », puis « GPS PERDU » après 10 s, étaient affichés ;
+  - avancées à moins de 14 km/h : annoncées après une centaine de mètres en ligne droite, jamais en tournant autour du point d'arrêt ;
+  - les deux dernières secondes avant une PAUSE en roulant ;
+  - lacets très serrés : le filtre coupe moins de 5 m par virage, soit environ 1 % de la distance.
+- L'alerte peut aussi s'afficher à tort ou exagérer la perte : vitesse fausse de plus de 14 km/h à l'arrêt, signal perdu juste avant de se garer ou pendant un arrêt.
+- Chaque REPRISE en roulant perd jusqu'à une seconde de route, le temps de recevoir une position ; si l'heure de l'iPhone est fausse, START et REPRISE en perdent 2 à 4 s. Ces pertes s'ajoutent aux autres pour l'alerte.
 - Un iPhone en retard de moins de 2 s, dont les positions arrivent avec au moins autant de retard, compte à tort ce qui a été roulé pendant cette durée avant une REPRISE : 25 m à 90 km/h pour 1 s. Réglez l'heure sur « automatique ».
 - Partiel remis à zéro dans les 15 premiers mètres d'un départ : ces mètres restent comptés.
 - Une application fermée ne mesure plus. À la réouverture, la session est en pause et l'écran le dit.
