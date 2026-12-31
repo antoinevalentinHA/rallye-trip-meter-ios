@@ -174,77 +174,81 @@ struct SampleAdmissionTests {
         }
     }
 
-    /// Reprise 6,95 s après le départ, positions datées `shift` ms avant l'heure de l'iPhone.
-    func resumed(shift: Int64) -> (Int64, Int64) -> AdmissionOutcome {
+    /// Un flux d'une position par seconde, livrée `latency` ms après sa date, sur un iPhone
+    /// dont l'heure avance de `shift` ms.
+    struct Flow {
         var admission = SampleAdmission()
-        func receive(dated: Int64, at now: Int64) -> AdmissionOutcome {
-            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + shift, monotonicMillis: now).outcome
+        let shift: Int64, latency: Int64
+
+        mutating func deliver(dated: Int64) -> AdmissionOutcome {
+            let arrival = dated + latency
+            return admission.evaluate(
+                RawLocationFix(
+                    latitude: 44.86, longitude: -0.56, timestampMillis: epoch + dated,
+                    horizontalAccuracy: 5, speed: 15, speedAccuracy: 0.5
+                ),
+                wallMillis: epoch + arrival + shift, monotonicMillis: arrival
+            ).outcome
         }
-        for second in 0..<6 { _ = receive(dated: Int64(second) * 1_000, at: Int64(second) * 1_000 + 100) }
-        admission.beginMeasuring(atMonotonicMillis: 6_950)
-        return receive
+
+        /// Dates mesurées après une reprise à l'instant `resume`, 20 s après le départ.
+        mutating func datesMeasured(resumingAt resume: Int64) -> [Int64] {
+            var dates: [Int64] = []
+            var hasResumed = false
+            for second in Int64(0)..<40 {
+                if !hasResumed, second * 1_000 + latency >= resume {
+                    admission.beginMeasuring(atMonotonicMillis: resume)
+                    hasResumed = true
+                }
+                if deliver(dated: second * 1_000) == .measured, hasResumed { dates.append(second * 1_000) }
+            }
+            return dates
+        }
     }
 
-    @Test("A-4, A-5 : iPhone en avance, aucune position perdue à la reprise une fois l'écart connu", arguments: [Int64(2_100), 4_900])
-    func slightlyFastClock(shift: Int64) {
-        let receive = resumed(shift: shift)
-        #expect(receive(6_000, 7_000) == .staleLocation)
-        #expect(receive(7_000, 7_100) == .measured)
+    @Test("A-4, A-5 : heure fausse et livraison lente, aucune position d'avant la reprise n'est mesurée",
+          arguments: [Int64(0), 1_500, 4_000, 60_000, -2_500, -4_000, -60_000], [Int64(100), 600, 1_000, 1_500, 1_900])
+    func nothingBeforeResume(shift: Int64, latency: Int64) {
+        for phase in Int64(0)..<10 {
+            var flow = Flow(shift: shift, latency: latency)
+            let resume = 20_000 + phase * 100
+            let dates = flow.datesMeasured(resumingAt: resume)
+            #expect(dates.first! >= resume)
+            #expect(dates.first! <= resume + 4_000) // le prix du doute reste borné
+        }
     }
 
-    @Test("A-4, A-5 : jusqu'à 2 s, un retard est une livraison lente ; une position d'avant la reprise reste refusée", arguments: [Int64(500), 1_000, 1_900])
-    func slowDelivery(latency: Int64) {
-        let receive = resumed(shift: 0)
-        #expect(receive(6_900, 6_900 + latency) == .staleLocation)
-        #expect(receive(7_000, 7_000 + latency) == .measured)
+    @Test("A-5 : iPhone à l'heure, la reprise est immédiate", arguments: [Int64(-150), 0, 40])
+    func correctClockLosesNothing(shift: Int64) {
+        var flow = Flow(shift: shift, latency: 100)
+        #expect(flow.datesMeasured(resumingAt: 19_950).first == 20_000)
     }
 
     @Test("A-5 : l'écart d'heure reste connu d'une session à l'autre")
     func offsetSurvivesSessions() {
-        var admission = SampleAdmission()
-        func receive(dated: Int64, at now: Int64) -> AdmissionOutcome {
-            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + 3_600_000, monotonicMillis: now).outcome
-        }
-        admission.beginMeasuring(atMonotonicMillis: 0)
-        let outcomes = (1...10).map { receive(dated: $0 * 1_000, at: $0 * 1_000 + 100) }
-        #expect(outcomes.first == .staleLocation && outcomes.last == .measured)
-        admission.endMeasuring()
-        admission.beginMeasuring(atMonotonicMillis: 60_050)
-        // L'écart appris contient les 100 ms de livraison : la limite est à 59,95 s.
-        #expect(receive(dated: 59_900, at: 60_000) == .staleLocation)
-        #expect(receive(dated: 61_000, at: 61_100) == .measured)
+        var flow = Flow(shift: 3_600_000, latency: 100)
+        flow.admission.beginMeasuring(atMonotonicMillis: 0)
+        let first = (Int64(1)...10).map { flow.deliver(dated: $0 * 1_000) }
+        #expect(first.prefix(3).allSatisfy { $0 == .staleLocation } && first.last == .measured)
+        flow.admission.beginMeasuring(atMonotonicMillis: 60_050)
+        #expect(flow.deliver(dated: 60_000) == .staleLocation)
+        #expect(flow.deliver(dated: 61_000) == .staleLocation) // 2 s de doute
+        #expect(flow.deliver(dated: 62_000) == .measured)
     }
 
-    @Test("A-5 : heure corrigée entre deux sessions, une vieille position en cache ne sert pas de référence")
-    func clockFixedBetweenSessions() {
+    @Test("A-4, A-5 : iPhone en retard, une position en cache prise pour référence est remplacée", arguments: [Int64(4_500), 15_000])
+    func cachedReferenceIsReplaced(delay: Int64) {
         var admission = SampleAdmission()
-        func receive(dated: Int64, at now: Int64, clockError: Int64) -> SampleAdmission.Decision {
-            admission.evaluate(fix(point(at: epoch + dated)), wallMillis: epoch + now + clockError, monotonicMillis: now)
+        func receive(north: Double, dated: Int64, at now: Int64) -> SampleAdmission.Decision {
+            admission.evaluate(fix(point(north: north, at: epoch + dated)), wallMillis: epoch + now - delay, monotonicMillis: now)
         }
         admission.beginMeasuring(atMonotonicMillis: 0)
-        for second: Int64 in 1...10 { _ = receive(dated: second * 1_000, at: second * 1_000, clockError: 3_600_000) }
-        admission.endMeasuring()
-        let start: Int64 = 7_200_000 // deux heures plus tard, l'iPhone est à l'heure
-        admission.beginMeasuring(atMonotonicMillis: start)
-        #expect(receive(dated: start - 3_600_000, at: start, clockError: 0).outcome == .measured)
-        var decisions: [SampleAdmission.Decision] = []
-        for second: Int64 in 1...10 {
-            decisions.append(receive(dated: start + second * 1_000, at: start + second * 1_000, clockError: 0))
-        }
-        #expect(decisions.first { $0.outcome == .measured }?.reset == .staleReference)
-        #expect(decisions.last?.outcome == .measured && decisions.last?.reset == nil)
-    }
-
-    @Test("A-4, A-5 : iPhone en retard, une position en cache prise pour référence est remplacée")
-    func cachedReferenceIsReplaced() {
-        var admission = SampleAdmission()
-        admission.beginMeasuring(atMonotonicMillis: 0)
-        let cached = admission.evaluate(fix(point(at: epoch - 4_000)), wallMillis: epoch - 4_500, monotonicMillis: 0)
-        #expect(cached.outcome == .measured)
-        let live = admission.evaluate(fix(point(north: 100, at: epoch + 1_000)), wallMillis: epoch - 3_500, monotonicMillis: 1_000)
-        #expect(live.outcome == .measured && live.reset == .staleReference)
-        let next = admission.evaluate(fix(point(north: 125, at: epoch + 2_000)), wallMillis: epoch - 2_500, monotonicMillis: 2_000)
-        #expect(next.outcome == .measured && next.reset == nil)
+        // Vieille de `delay`, elle paraît prise à l'instant.
+        #expect(receive(north: 0, dated: -delay, at: 0).outcome == .measured)
+        let live = (Int64(1)...12).map { receive(north: 100 + 25 * Double($0), dated: $0 * 1_000, at: $0 * 1_000) }
+            .filter { $0.outcome == .measured }
+        #expect(live.first?.reset == .staleReference)
+        #expect(live.count > 5 && live.dropFirst().allSatisfy { $0.reset == nil })
     }
 
     @Test("A-5 : ni une position en cache répétée, ni un lot livré en retard ne passent pour un flux vivant")

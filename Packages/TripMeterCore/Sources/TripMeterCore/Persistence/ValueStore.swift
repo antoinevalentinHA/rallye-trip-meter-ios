@@ -79,6 +79,8 @@ public final class JSONFileStore<Value: Codable>: ValueStore {
     /// La lecture a échoué : le fichier en place doit être mis de côté, même s'il
     /// redevient lisible entre-temps.
     private var mustSetAside = false
+    /// Remplaçable par les essais, pour simuler un disque plein.
+    var copy: (URL, URL) throws -> Void = { try FileManager.default.copyItem(at: $0, to: $1) }
 
     public init(url: URL) { self.url = url }
 
@@ -123,7 +125,7 @@ public final class JSONFileStore<Value: Codable>: ValueStore {
         let free = names.map(url.appendingPathExtension).first { !FileManager.default.fileExists(atPath: $0.path) }
         guard let free else { throw CocoaError(.fileWriteFileExists) }
         do {
-            try FileManager.default.copyItem(at: url, to: free)
+            try copy(url, free)
         } catch {
             // Disque plein : une copie entamée occuperait un nom à chaque essai.
             try? FileManager.default.removeItem(at: free)

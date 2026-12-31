@@ -30,9 +30,18 @@ public struct AcquisitionPolicy: Equatable, Sendable {
     /// perdre toute la distance ou, si la vitesse est fausse, croire à un départ.
     public var ambiguousSpeedMetersPerSecond = 0.5..<1.56
     public var maxAmbiguousSamples = 3
-    /// Distance non comptée au-delà de laquelle l'écran l'annonce. En dessous, l'alerte
-    /// s'afficherait à chaque manœuvre et ne serait plus lue.
-    public var uncountedAlertMeters = 30.0
+    /// Distance perdue que l'écran annonce : 30 m, plus 1 % de la distance comptée. En
+    /// dessous, l'alerte s'afficherait à chaque manœuvre et ne serait plus lue.
+    public var lossAlertMeters = 30.0
+    public var lossAlertShare = 0.01
+    /// Attente ordinaire d'une position livrée chaque seconde, jusqu'à 1 s après sa date.
+    public var ordinarySilenceMillis: Int64 = 2_000
+    /// Écart ordinaire entre un segment compté et la vitesse reçue.
+    public var lossNoiseMeters = 5.0
+    /// Vitesse prouvant un déplacement : des téléphones posés ont reçu jusqu'à 3,1 m/s.
+    public var certainMotionMetersPerSecond = 4.0
+    /// Déplacement qu'aucune dérive de position admise n'explique.
+    public var driftMeters = 100.0
     /// Vitesse sous laquelle l'affichage indique 0 (plancher stationnaire A2).
     public var stationarySpeedMetersPerSecond = 0.5
     /// Silence au-delà duquel un tick sans échantillon est journalisé.
@@ -71,7 +80,4 @@ public enum ReferenceResetReason: String, CaseIterable, Sendable {
     /// ruptures, reprise comprise, ne changent que la référence : remettre la machine à
     /// l'arrêt imposerait huit secondes de confirmation à un véhicule qui roule.
     var restartsMachine: Bool { self == .sessionStart }
-
-    /// Rupture subie en route : la distance parcourue entre-temps est perdue.
-    var losesDistance: Bool { [.timeGap, .gpsLost, .clockChange].contains(self) }
 }

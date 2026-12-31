@@ -22,16 +22,21 @@ Réception GPS réelle, écran verrouillé, consommation, chaleur, lecture en pl
 - **Un véhicule arrêté peut compter**, parfois des kilomètres, si le GPS fournit une vitesse fausse ou aucune vitesse ([taux mesurés](conformite/batterie_t1_t10.md)). « DISTANCE INCERTAINE » s'affiche si la vitesse manque ou reste sous 5,6 km/h ; une vitesse fausse plus élevée passe inaperçue. À l'arrêt prolongé, touchez PAUSE.
 - **La marche lente est sous-comptée** : 31 % et 44 % de moins que la référence sur les deux marches enregistrées. Sous 5 km/h environ, presque rien n'est compté ; « DISTANCE INCERTAINE » s'affiche.
 - **Le départ s'affiche avec retard.** Le filtre attend huit positions avant de le confirmer : les compteurs restent figés environ 8 s, puis rattrapent la distance d'un coup.
-- **Une avancée courte ne compte pas**, dans un bouchon par exemple. Il faut encore rouler à la huitième position reçue à plus de 15 m du point d'arrêt : jusqu'à 84 m en 12 s peuvent être perdus d'un coup. Dès 30 m cumulés, « DISTANCE INCOMPLÈTE » s'affiche.
-- **Une vitesse absente fait perdre un segment.** Une fois sur dix, il manque 10 % de la distance sans alerte ; au-delà, « GPS DÉGRADÉ » et « DISTANCE INCERTAINE » s'affichent.
+- **Une avancée courte ne compte pas**, dans un bouchon par exemple. Il faut encore rouler à la huitième position reçue à plus de 15 m du point d'arrêt : jusqu'à 84 m en 12 s peuvent être perdus d'un coup.
+- **Un demi-tour juste après un départ est compté en ligne droite** : 50 à 60 m de moins.
+- **Une vitesse absente peut faire perdre un segment**, si la précision est moins bonne que la distance parcourue en une seconde.
 - **La calibration agit sur toute la distance affichée**, corrections comprises : à 1,020, « +100 » ajoute 102 m à l'écran.
 
 **Mesure, propres à iOS**
 
-- La distance parcourue sans signal n'est jamais comblée, ni un lot de positions livré en retard après une suspension. « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande. Moins de 30 m perdus ne sont pas annoncés.
-- Une perte de signal, un changement d'heure, une pause ou un arrêt dans les 8 s qui suivent un départ fait perdre ce début de trajet. Même alerte.
-- Si l'heure de l'iPhone est fausse, la mesure commence quelques secondes après le premier START. S'il avance de moins de 2 s, chaque START et chaque REPRISE perd ces 2 s de route au plus.
-- Des positions toutes livrées avec plus de 2 s de retard se confondent avec un iPhone en avance. La distance roulée pendant ce retard, juste avant une REPRISE, serait comptée à tort (62 m au plus à 90 km/h pour 2,5 s).
+- La distance parcourue sans signal n'est jamais comblée, ni un lot de positions livré en retard après une suspension. Une perte de signal, un changement d'heure, une pause ou un arrêt dans les 8 s qui suivent un départ fait perdre ce début de trajet.
+- « DISTANCE INCOMPLÈTE » annonce ces pertes dès qu'elles dépassent au total 30 m, plus 1 % de la distance comptée. En dessous, rien ne s'affiche. Trois pertes plus grandes peuvent rester muettes :
+  - des avancées à moins de 14 km/h, annoncées seulement après une centaine de mètres ;
+  - un véhicule arrêté qui perd le signal, repart, puis touche PAUSE ou STOP avant de l'avoir retrouvé : seul « GPS PERDU » était affiché ;
+  - les deux dernières secondes avant une PAUSE en roulant, si les positions arrivent en retard.
+- L'alerte peut aussi s'afficher à tort si le GPS donne une vitesse fausse de plus de 14 km/h à l'arrêt.
+- Si l'heure de l'iPhone est fausse, chaque START et chaque REPRISE en roulant perd 2 à 4 s de route. Même alerte.
+- Un iPhone en retard de moins de 2 s, dont les positions arrivent avec au moins autant de retard, compte à tort ce qui a été roulé pendant cette durée avant une REPRISE : 25 m à 90 km/h pour 1 s. Réglez l'heure sur « automatique ».
 - Partiel remis à zéro dans les 15 premiers mètres d'un départ : ces mètres restent comptés.
 - Une application fermée ne mesure plus. À la réouverture, la session est en pause et l'écran le dit.
 - L'indicateur bleu ou la pastille de localisation d'iOS reste visible pendant une session, y compris en pause.

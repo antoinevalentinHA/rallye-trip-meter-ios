@@ -52,4 +52,6 @@ Le 30 décembre 2026, GitHub n'attribuait pas d'exécuteur macOS arm64 au dépô
 
 ## 12. Dire quand la distance n'est pas fiable
 
-Le filtre est commun aux deux applications : iOS ne le corrige pas. Mais il sait quand ses conditions d'emploi ne sont pas réunies, et l'écran le dit : « DISTANCE NON MESURÉE », « DISTANCE INCOMPLÈTE » ou « DISTANCE INCERTAINE ». Les seuils sont ceux du filtre lui-même, pas des valeurs réglées sur les enregistrements.
+Le filtre est commun aux deux applications : iOS ne le corrige pas. Mais il sait quand ses conditions d'emploi ne sont pas réunies, et l'écran le dit : « DISTANCE NON MESURÉE », « DISTANCE INCOMPLÈTE » ou « DISTANCE INCERTAINE ».
+
+La perte se mesure avec la vitesse reçue, pas avec la ligne droite entre deux positions. Une première version comparait des positions : elle ignorait un tunnel en boucle et un demi-tour, et s'alarmait d'une dérive à l'arrêt. Deux seuils viennent des enregistrements réels. L'alerte part à 30 m, parce que les sept trajets en voiture perdent chacun moins de 25 m sans incident particulier. Une avancée sans suite est ignorée si elle n'a pas atteint 4 m/s, parce qu'un téléphone posé reçoit des vitesses allant jusqu'à 3,1 m/s.

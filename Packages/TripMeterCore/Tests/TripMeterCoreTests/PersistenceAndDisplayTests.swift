@@ -151,6 +151,21 @@ struct PersistenceTests {
         #expect(!FileManager.default.fileExists(atPath: url.appendingPathExtension("unreadable-2").path))
     }
 
+    @Test("V-6 : disque plein pendant la mise de côté, la copie entamée est effacée et l'original intact")
+    func partialCopyIsRemoved() throws {
+        let url = try temporaryDirectory().appendingPathComponent("state.json")
+        try Data("illisible".utf8).write(to: url)
+        let store = JSONFileStore<TripStateSnapshot>(url: url)
+        #expect(throws: (any Error).self) { try store.load() }
+        store.copy = { _, target in
+            try Data("illi".utf8).write(to: target)
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        #expect(throws: (any Error).self) { try store.save(TripStateSnapshot(totalDistanceMeters: 0, partialDistanceMeters: 0, sessionState: .stopped)) }
+        #expect(!FileManager.default.fileExists(atPath: url.appendingPathExtension("unreadable").path))
+        #expect(try Data(contentsOf: url) == Data("illisible".utf8))
+    }
+
     @Test("V-6 : si la copie est impossible, rien n'est écrit et l'original reste en place")
     func impossibleCopy() throws {
         let url = try temporaryDirectory().appendingPathComponent("state.json")

@@ -77,10 +77,8 @@ public final class TripRuntime {
     /// n'était pas encore confirmé. Le filtre les créditera d'un bloc : elles seront
     /// retirées du compteur remis à zéro.
     private var beforeReset = (partial: 0.0, total: 0.0)
-    /// Jusqu'où la distance a été comptée. Une rupture subie en route n'y change rien.
-    private var countedUpTo: LocationSample?
-    /// Début de la phase active en cours, sur l'horloge monotone.
-    private var measuringSinceMillis: Int64 = 0
+    /// Une estimation par phase active.
+    private var losses: LossEstimator?
     private var unreportedReset: ReferenceResetReason?
     private var lastTickAtMillis: Int64?
     private var hasPersistenceFailure = false
@@ -125,13 +123,14 @@ public final class TripRuntime {
         let previousSession = state.sessionState
         state = TripController.apply(command, to: state)
         // L'équipage a la main. Seule une correction ne vaut pas reprise de session.
+        if incident == .missingDistance { losses?.acknowledge() }
         if [.sessionAction, .stop, .newRun].contains(command) || incident == .missingDistance { incident = nil }
         switch command {
         case .resetPartial: beforeReset.partial = distanceAwaitingConfirmation
         case .resetTotal: beforeReset.total = distanceAwaitingConfirmation
         case .newRun:
             resetReference(.newRun)
-            beginMeasuring()
+            if state.sessionState == .running { beginMeasuring() }
         default: break
         }
         if state.sessionState != previousSession { sessionDidChange(from: previousSession) }
@@ -148,12 +147,16 @@ public final class TripRuntime {
     }
 
     private func beginMeasuring() {
-        measuringSinceMillis = clock.monotonicMillis
-        admission.beginMeasuring(atMonotonicMillis: measuringSinceMillis)
+        let now = clock.monotonicMillis
+        admission.beginMeasuring(atMonotonicMillis: now)
+        losses = LossEstimator(policy: policy, atMillis: now)
     }
 
     private func sessionDidChange(from previous: SessionState) {
-        if previous == .running { reviewUnfinishedMeasurement() }
+        if previous == .running {
+            losses?.finish(atMillis: clock.monotonicMillis)
+            reviewLosses()
+        }
         switch state.sessionState {
         case .running:
             resetReference(previous == .stopped ? .sessionStart : .resume)
@@ -164,7 +167,6 @@ public final class TripRuntime {
         case .paused:
             recorder?.flush()
         case .stopped:
-            admission.endMeasuring()
             monitor.stop()
             recorder?.finish()
         }
@@ -235,7 +237,8 @@ public final class TripRuntime {
         if let sample {
             lastMeasured = sample
             if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
-            reviewCounting(outcome)
+            losses?.didMeasure(sample, outcome, atMillis: clock.monotonicMillis)
+            reviewLosses()
         }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,
             state.totalDistanceMeters - previousTotal, note)
@@ -251,30 +254,9 @@ public final class TripRuntime {
         beforeReset = (0.0, 0.0)
     }
 
-    // MARK: - Distance perdue (contrat A-10)
-
-    /// À l'arrêt, le filtre garde son centre : ce qui s'en éloigne sera encore compté si
-    /// le départ se confirme. Ailleurs, son ancre avance même quand il ne compte rien.
-    private func reviewCounting(_ outcome: MeasurementPipeline.Outcome) {
-        let hasCounted = outcome.deltaTotalMeters > 0
-        let uncounted = isFar(countedUpTo, from: hasCounted ? outcome.previousAnchor : filterState.anchor)
-        if uncounted { reportMissingDistance() }
-        if hasCounted || uncounted || countedUpTo == nil { countedUpTo = filterState.anchor }
+    private func reviewLosses() {
+        if losses?.isSignificant == true { incident = incident ?? .missingDistance }
     }
-
-    /// PAUSE ou arrêt : ce qui attendait d'être compté ne le sera plus.
-    private func reviewUnfinishedMeasurement() {
-        let unseen = monitor.unseenDistanceMeters(since: measuringSinceMillis, atMillis: clock.monotonicMillis)
-        if unseen > policy.uncountedAlertMeters || isFar(countedUpTo, from: lastMeasured) { reportMissingDistance() }
-    }
-
-    private func isFar(_ start: LocationSample?, from end: LocationSample?) -> Bool {
-        guard let start, let end else { return false }
-        let uncertainty = (start.accuracyMeters ?? 0) + (end.accuracyMeters ?? 0)
-        return Haversine.distanceMeters(from: start.point, to: end.point) > max(policy.uncountedAlertMeters, uncertainty)
-    }
-
-    private func reportMissingDistance() { incident = incident ?? .missingDistance }
 
     /// Relecture d'une position déjà traitée : aucun effet sur le filtre, y compris à
     /// l'arrêt où l'ancre est le centre et non le dernier échantillon.
@@ -286,7 +268,6 @@ public final class TripRuntime {
     /// Rompt la continuité de mesure : la prochaine position admise ne servira que de
     /// référence, aucune distance n'est rattrapée (I-12, DE-10 à DE-13, TC-16).
     private func resetReference(_ reason: ReferenceResetReason) {
-        if !reason.losesDistance { countedUpTo = nil }
         filterState = FilterState(
             machineState: reason.restartsMachine ? .stationary : filterState.machineState
         )

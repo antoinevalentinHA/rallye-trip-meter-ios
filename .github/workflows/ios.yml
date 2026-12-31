@@ -54,9 +54,6 @@ jobs:
         if: ${{ matrix.campagne != 'iphone' }}
         id: essais
         run: tools/simulateur.sh ${{ matrix.campagne }}
-      - name: Sonde provisoire sur la position simulée
-        if: ${{ !cancelled() && matrix.campagne == 'grand' }}
-        run: tools/simulateur.sh sonde
       - name: Extraire les captures
         if: ${{ !cancelled() && steps.essais.outcome != 'skipped' && matrix.campagne != 'unitaires' && matrix.campagne != 'iphone' }}
         run: tools/simulateur.sh captures

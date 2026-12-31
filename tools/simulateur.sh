@@ -147,25 +147,6 @@ petit | grand)
     xcrun simctl bootstatus "$device" -b > /dev/null
     run_app_tests "disposition-$1" 1 "$device" RallyeTripMeterUITests/TripUITests/test4_Disposition
     ;;
-sonde)
-    device="$(large_device)"
-    scheme=RallyeTripMeter.xcodeproj/xcshareddata/xcschemes/RallyeTripMeter.xcscheme
-    for mode in avant pendant schema; do
-        xcrun simctl uninstall "$device" fr.arsenal.rallyetripmeter || true
-        xcrun simctl location "$device" clear
-        rm -rf "${reports:?}/journaux"
-        [[ $mode != schema ]] || sed -i '' 's/allowLocationSimulation = "YES"/allowLocationSimulation = "NO"/' "$scheme"
-        if [[ $mode == pendant ]]; then
-            ( until grep -qs "Test Case .* started" "$reports/sonde-$mode.log"; do sleep 1; done; start_route "$device" ) &
-        else
-            start_route "$device"
-        fi
-        run_app_tests "sonde-$mode" 1 "$device" RallyeTripMeterUITests/TripUITests/test2_ArrierePlanEtFermeture \
-            > /dev/null 2>&1 && echo "SONDE $mode : réussie" || echo "SONDE $mode : échec"
-        grep -E "TripUITests.swift:[0-9]+: error" "$reports/sonde-$mode.log" | sort -u | head -3 || true
-        collect_logs "$device" || true
-    done
-    ;;
 captures)
     mkdir -p "$reports/captures"
     for result in "$reports"/interface.xcresult "$reports"/disposition-*.xcresult; do

@@ -14,7 +14,7 @@ Le code Kotlin du [commit de référence](../references.md) est compilé tel que
 
 À chaque événement, le banc compare l'état de session, le verdict, la machine à états, ses compteurs, l'ancre, le centre, la distance ajoutée, les deux totaux, les textes affichés et le sort de chaque position. Il échoue aussi si des références manquent. Des tests altèrent une seule valeur d'une référence et vérifient que le banc le voit.
 
-Le programme Python et le code Swift ont le même auteur et suivent le même contrat. Ils révèlent une erreur de programmation, pas une erreur du contrat. Deux relectures en ont apporté la preuve : tous deux perdaient de la distance quand l'iPhone retardait de quelques secondes, puis en comptaient pendant une pause quand les positions arrivaient avec du retard. La comparaison à la distance vraie a été ajoutée pour cette raison.
+Le programme Python et le code Swift ont le même auteur et suivent le même contrat. Ils révèlent une erreur de programmation, pas une erreur du contrat. Deux relectures en ont apporté la preuve : tous deux perdaient de la distance quand l'iPhone retardait de quelques secondes, puis en comptaient pendant une pause quand les positions arrivaient avec du retard. La comparaison à la distance vraie a été ajoutée pour cette raison. Le programme Python ne juge pas les alertes de distance (A-10, A-11) : elles reposent sur cette seule comparaison et sur les tests.
 
 ## 1. Le moteur est équivalent
 
@@ -58,9 +58,15 @@ Autour du même moteur, iOS applique des règles que le code Android n'applique 
 | Trois départs lancés, avec position en cache | 2 434 m | 2 175 m | 2 175 m |
 | Remises à zéro pendant trois départs | 900 m | 825 m | 825 m |
 
-## 3. Aucune erreur importante n'est muette
+## 3. Les erreurs importantes sont annoncées
 
-1 200 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, iPhone en avance, en retard ou réglé en route, position en cache, positions redonnées ou livrées en retard, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par commande, l'écran l'a annoncé. Un excès est jugé plus sévèrement, et sans tenir compte des alertes : à aucun moment d'une phase active le compteur n'a dépassé de plus de 5 m la distance parcourue depuis START ou REPRISE.
+1 800 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, virages et demi-tours, position bruitée, première position tardive, iPhone en avance, en retard ou réglé en route, position en cache, positions redonnées ou livrées en retard, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par commande, l'écran l'a annoncé.
+
+Un excès est jugé plus sévèrement, sans tenir compte des alertes : à aucun moment d'une phase active le compteur n'a dépassé de plus de 5 m le chemin suivi par les positions depuis START ou REPRISE.
+
+L'alerte doit aussi savoir se taire. Sur les enregistrements réels, elle s'affiche pour les deux marches, réellement sous-comptées, et jamais pour les sept trajets en voiture ni les deux arrêts.
+
+Ces sorties ne couvrent pas tout : les pertes et excès qui restent muets sont décrits dans l'[état du projet](../ETAT.md).
 
 ## 4. Ce que cela ne démontre pas
 

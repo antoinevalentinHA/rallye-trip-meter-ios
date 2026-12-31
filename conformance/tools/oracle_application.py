@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 FRESH, POOR, GAP, LOST, INTERVAL = 5_000, 30.0, 10_000, 10_000, 900
-SLOW_DELIVERY = 2_000
+SLOW_DELIVERY, TRUSTED_OFFSET = 2_000, 200
 REFRESH, LEARNING, STEADINESS, SPACING, CLOCK_TOLERANCE = 5_000, 3_000, 1_500, 5_000, 1_000
 
 
@@ -27,14 +27,9 @@ class Application:
         # Une seconde s'écoule entre START et la première position.
         self.wall, self.uptime = first_arrival - 1_000, 0
         self.session, self.offset = "Stopped", 0
-        self.forget()
-
-    def forget(self):
-        """À l'arrêt, plus rien n'est acquis ni retenu, sauf l'écart d'horloge."""
-        self.admitted = self.admitted_at = self.measured_date = None
-        self.loss_known = False
         self.recent, self.stale_flow = [], []
-        self.measuring_since = None
+        self.admitted = self.admitted_at = self.measured_date = self.measuring_since = None
+        self.loss_known = False
 
     # Temps
 
@@ -61,11 +56,12 @@ class Application:
 
     def command(self, name):
         if name == "NEW_RUN":
-            self.measuring_since, self.measured_date = self.uptime, None
+            if self.session == "Running":
+                self.measuring_since, self.measured_date = self.uptime, None
             return "NEW_RUN"
         if name == "STOP":
             self.session = "Stopped"
-            self.forget()
+            self.admitted_at = None  # plus de surveillance du signal
         elif name == "SESSION":
             before = self.session
             self.session = "Paused" if before == "Running" else "Running"
@@ -102,12 +98,17 @@ class Application:
         self.recent, self.stale_flow = [], []
         return self.wall + self.offset
 
+    def was_measuring(self, date, now):
+        """Une position a pu mettre 2 s à arriver, si l'heure de l'iPhone est corrigée."""
+        doubt = SLOW_DELIVERY if abs(self.offset) > TRUSTED_OFFSET else 0
+        return now - date + doubt <= self.uptime - self.measuring_since
+
     def judge(self, position):
         date, latitude, longitude, accuracy, speed = position
         if accuracy is None or not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
             return "INVALID_COORDINATES", "-"
         now = self.source_time(date)
-        if now is None or now - date > self.uptime - self.measuring_since:
+        if now is None or not self.was_measuring(date, now):
             return "STALE_LOCATION", "-"
         if position == self.admitted:
             return "DUPLICATE", "-"
@@ -122,8 +123,7 @@ class Application:
                 rupture = "CLOCK_CHANGE"
             elif date - last > GAP:
                 rupture = "TIME_GAP"
-        reference = self.measured_date
-        if reference is not None and now - reference > self.uptime - self.measuring_since:
+        if self.measured_date is not None and not self.was_measuring(self.measured_date, now):
             rupture = "STALE_REFERENCE"
         too_close = rupture == "-" and self.measured_date is not None and date - self.measured_date < INTERVAL
         if self.loses_signal() and rupture == "-":
