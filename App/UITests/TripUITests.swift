@@ -1,17 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Antoine VALENTIN
 
+import CoreLocation
 import XCTest
 
-/// Parcours réels sur simulateur. Les positions viennent du simulateur
-/// (`simctl location start`, voir tools/simulateur.sh) et traversent Core Location :
-/// rien n'est injecté dans l'application.
+/// Parcours réels sur simulateur. Les positions sont données au simulateur et traversent
+/// Core Location : rien n'est injecté dans l'application.
 @MainActor
 final class TripUITests: XCTestCase {
     private var app: XCUIApplication!
+    private var vehicle: Timer?
+    private static let departure = Date.now
+
+    /// Un véhicule roule plein nord à 15 m/s pendant tous les essais. Les trajets de
+    /// `simctl location` ne conviennent pas : leur vitesse n'a pas de précision, et Core
+    /// Location la déclare donc invalide.
+    private static func moveVehicle() {
+        let meters = 15 * Date.now.timeIntervalSince(departure)
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 44.86 + meters / 111_195, longitude: -0.56),
+            altitude: 20, horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, courseAccuracy: 1,
+            speed: 15, speedAccuracy: 0.5, timestamp: .now
+        ))
+    }
 
     override func setUp() async throws {
         continueAfterFailure = false
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { Self.moveVehicle() } }
+        RunLoop.main.add(timer, forMode: .common)
+        vehicle = timer
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launch()
@@ -23,7 +40,10 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("partial"), 0)
     }
 
-    override func tearDown() async throws { XCUIDevice.shared.orientation = .portrait }
+    override func tearDown() async throws {
+        vehicle?.invalidate()
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     // MARK: - Outils
 
@@ -172,9 +192,9 @@ final class TripUITests: XCTestCase {
         XCTAssertTrue(element("gpsStatus").label.contains("GPS OK"), element("gpsStatus").label)
         capture("portrait-actif")
 
-        // Mesure : le simulateur roule à 15 m/s.
+        // Assez long pour que l'arrondi à 10 m et le délai de lecture comptent peu.
         let (start, startedAt) = (meters("total"), Date.now)
-        pause(20)
+        pause(40)
         let speed = (meters("total") - start) / Date.now.timeIntervalSince(startedAt)
         XCTAssertEqual(speed, 15, accuracy: 2, "Distance mesurée incohérente avec la vitesse simulée")
 

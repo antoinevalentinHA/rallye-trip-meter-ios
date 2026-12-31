@@ -39,9 +39,19 @@ main_device() { simulator "RTM iPhone 16 Pro" iPhone-16-Pro; }
 small_device() { simulator "RTM iPhone SE" iPhone-SE-3rd-generation; }
 large_device() { simulator "RTM iPhone 16 Pro Max" iPhone-16-Pro-Max; }
 
-# 111 km plein nord, à 15 m/s : le trajet ne s'achève pas pendant la campagne.
-start_route() { # simulateur
-    xcrun simctl location "$1" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
+# Démarre le simulateur, puis attend que le Mac se calme. Après le premier démarrage
+# d'iOS 26, la charge dépasse 600 pour 4 cœurs pendant plusieurs minutes : les essais
+# d'interface dépassent alors leurs délais sans que l'application soit en cause.
+start_device() { # simulateur
+    local attempt load limit
+    xcrun simctl bootstatus "$1" -b > /dev/null
+    limit=$((8 * $(sysctl -n hw.ncpu)))
+    for attempt in $(seq 0 48); do
+        load="$(sysctl -n vm.loadavg | awk '{ print int($2) }')"
+        [[ $load -ge $limit ]] || break
+        sleep 15
+    done
+    echo "Simulateur prêt, charge $load après $((attempt * 15)) s d'attente"
 }
 
 # Journaux écrits par l'application pendant les essais : ce que Core Location a livré.
@@ -84,7 +94,7 @@ run_tests() { # nom, nombre minimal d'essais, simulateur, action et options xcod
     set -e
     grep -E "error:|✘|✔ Test run|Executed|DIAGNOSTIC|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
     # Un échec de lancement ne contient aucune de ces lignes : montrer la fin du journal.
-    [[ $status -eq 0 ]] || tail -30 "$reports/$name.log"
+    [[ $status -eq 0 ]] || tail -80 "$reports/$name.log"
     # Une sélection vide réussit sans rien exécuter : le nombre d'essais est donc exigé.
     xcrun xcresulttool get test-results summary --path "$reports/$name.xcresult" --compact \
         > "$reports/$name.json" || return 1
@@ -127,17 +137,15 @@ unitaires)
     ;;
 interface)
     device="$(main_device)"
-    xcrun simctl bootstatus "$device" -b > /dev/null
-    start_route "$device"
+    start_device "$device"
     status=0
     run_app_tests interface 5 "$device" RallyeTripMeterUITests || status=$?
-    xcrun simctl location "$device" clear
     collect_logs "$device" || true
     exit "$status"
     ;;
 petit | grand)
     if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
-    xcrun simctl bootstatus "$device" -b > /dev/null
+    start_device "$device"
     run_app_tests "disposition-$1" 1 "$device" RallyeTripMeterUITests/TripUITests/test4_Disposition
     ;;
 captures)

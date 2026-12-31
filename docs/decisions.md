@@ -50,7 +50,9 @@ Chaque règle critique est violée à dessein par `tools/mutation.py`. Un test q
 
 Le 30 décembre 2026, GitHub n'attribuait pas d'exécuteur macOS arm64 au dépôt, faute de capacité. La chaîne iOS utilise donc `macos-15-intel`. Le simulateur y tourne en x86_64 ; l'application compilée pour iPhone reste arm64. À revoir quand GitHub retirera ces machines.
 
-Les essais couvrent iOS 18.5 (Xcode 16.4) et iOS 26.2 (Xcode 26.3). Les parcours tournent sur la seconde version : les simulateurs iOS 18.5 et 18.6 ne livrent qu'une position par abonnement, quel que soit le réglage de Core Location, alors que celui d'iOS 26.2 en livre une par seconde à la même application.
+Les essais couvrent iOS 18.5 (Xcode 16.4) et iOS 26.2 (Xcode 26.3). Les parcours tournent sur la seconde version : les simulateurs iOS 18.5 et 18.6 ne livrent qu'une position par abonnement, quel que soit le réglage de Core Location, alors que celui d'iOS 26.2 en livre une par seconde à la même application. Les essais donnent eux-mêmes les positions par `XCUIDevice.location`, car les trajets de `simctl location` ont une vitesse invalide.
+
+Un simulateur iOS 26 qui vient de démarrer sature un Mac Intel pendant plusieurs minutes. `tools/simulateur.sh` attend que la charge retombe avant de lancer un essai d'interface.
 
 ## 12. Dire quand la distance n'est pas fiable
 
