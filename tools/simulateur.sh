@@ -39,6 +39,19 @@ main_device() { simulator "RTM iPhone 16 Pro" iPhone-16-Pro; }
 small_device() { simulator "RTM iPhone SE" iPhone-SE-3rd-generation; }
 large_device() { simulator "RTM iPhone 16 Pro Max" iPhone-16-Pro-Max; }
 
+# Démarre le simulateur et attend que la machine se calme : pendant les premières minutes,
+# iOS indexe et prépare ses données, et les essais d'interface dépassent leurs délais.
+start_device() { # simulateur
+    xcrun simctl bootstatus "$1" -b > /dev/null
+    local attempt load
+    for attempt in $(seq 1 40); do
+        load="$(sysctl -n vm.loadavg | awk '{print int($2)}')"
+        echo "Charge $load pour $(sysctl -n hw.ncpu) cœurs, $(date +%T)"
+        [[ $load -ge $(sysctl -n hw.ncpu) ]] || return 0
+        sleep 15
+    done
+}
+
 # 111 km plein nord, à 15 m/s : le trajet ne s'achève pas pendant la campagne.
 start_route() { # simulateur
     xcrun simctl location "$1" start --speed=15 --interval=1 44.86,-0.56 45.86,-0.56
@@ -127,7 +140,7 @@ unitaires)
     ;;
 interface)
     device="$(main_device)"
-    xcrun simctl bootstatus "$device" -b > /dev/null
+    start_device "$device"
     start_route "$device"
     status=0
     run_app_tests interface 5 "$device" RallyeTripMeterUITests || status=$?
@@ -137,7 +150,7 @@ interface)
     ;;
 sonde)
     device="$(main_device)"
-    xcrun simctl bootstatus "$device" -b > /dev/null
+    start_device "$device"
     for essai in testA_minuteriePrincipale testB_filSecondaire testD_script; do
         echo "=== $essai"
         [[ $essai != testD_script ]] || start_route "$device"
@@ -145,7 +158,7 @@ sonde)
             -only-testing:RallyeTripMeterUITests/Sonde/$essai -destination "id=$device" -derivedDataPath "$derived" \
             > "$reports/$essai.log" 2>&1 || true
         grep -E "SONDE|error:|Test Case.*(passed|failed)" "$reports/$essai.log" || tail -20 "$reports/$essai.log"
-        data="$(xcrun simctl get_app_container "$device" fr.arsenal.rallyetripmeter data)"
+        data="$(xcrun simctl get_app_container "$device" fr.arsenal.rallyetripmeter data)" || continue
         rm -rf "$reports/journaux"; mkdir -p "$reports/journaux"
         find "$data/Documents" "$data/Library/Application Support" -name "*.jsonl" -newer "$reports/compiler.log" -exec mv {} "$reports/journaux/" \;
         python3 - "$reports/journaux" <<'PY'
@@ -161,7 +174,7 @@ PY
     ;;
 sonde-menu)
     device="$(large_device)"
-    xcrun simctl bootstatus "$device" -b > /dev/null
+    start_device "$device"
     xcodebuild test-without-building -project RallyeTripMeter.xcodeproj -scheme RallyeTripMeter \
         -only-testing:RallyeTripMeterUITests/Sonde/testE_menu -destination "id=$device" -derivedDataPath "$derived" \
         > "$reports/menu.log" 2>&1 || true
@@ -169,7 +182,7 @@ sonde-menu)
     ;;
 petit | grand)
     if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
-    xcrun simctl bootstatus "$device" -b > /dev/null
+    start_device "$device"
     run_app_tests "disposition-$1" 1 "$device" RallyeTripMeterUITests/TripUITests/test4_Disposition
     ;;
 captures)
