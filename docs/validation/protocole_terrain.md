@@ -53,6 +53,7 @@ L'équivalence des moteurs Android et iOS est démontrée sur des entrées ident
 | Aucune date redonnée par deux positions différentes | iOS refuse la seconde ; à relever, car sa fréquence est inconnue |
 | Vitesse fournie avec chaque position | Sans elle, sous-comptage à basse vitesse et « GPS DÉGRADÉ » |
 | Vitesse sous 0,5 m/s à l'arrêt | C'est elle qui bloque la dérive |
+| « DISTANCE INCOMPLÈTE » absente d'un trajet sans incident, présente après un tunnel | Les seuils de l'alerte viennent de sept trajets enregistrés sur Android ; noter chaque affichage et son motif apparent |
 | Total inchangé après 10 min moteur tournant à l'arrêt | Dérive attendue : moins de 5 m |
 | `BestForNavigation` sans recalage visible sur la route | La trace doit suivre les écarts réels, pas l'axe de la carte |
 

@@ -60,7 +60,7 @@ Autour du même moteur, iOS applique des règles que le code Android n'applique 
 
 ## 3. Les erreurs importantes sont annoncées
 
-1 800 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, virages et demi-tours, position bruitée, première position tardive, iPhone en avance, en retard ou réglé en route, position en cache, positions redonnées ou livrées en retard, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par commande, l'écran l'a annoncé.
+1 900 sorties simulées de 15 minutes sont comparées à la distance réellement parcourue : trajet sans incident, virages et demi-tours, position bruitée, première position tardive, iPhone en avance, en retard ou réglé en route (positions datées à l'heure GPS ou à celle de l'iPhone), position en cache, positions redonnées ou livrées en retard, tunnels, suspensions, pauses, vitesse absente. Chaque fois que le compteur s'écarte de plus de 1 %, plus une position par commande, l'écran l'a annoncé.
 
 Un excès est jugé plus sévèrement, sans tenir compte des alertes : à aucun moment d'une phase active le compteur n'a dépassé de plus de 5 m le chemin suivi par les positions depuis START ou REPRISE.
 
