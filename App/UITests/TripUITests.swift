@@ -10,23 +10,30 @@ import XCTest
 final class TripUITests: XCTestCase {
     private var app: XCUIApplication!
     private var vehicle: Timer?
-    private static let departure = Date.now
+    private static var meters = 0.0
+    private static var speed = 0.0
+    private static var movedAt = Date.now
 
-    /// Un véhicule roule plein nord à 15 m/s jusqu'à la fin de l'essai. Les trajets de
-    /// `simctl location` ne conviennent pas : leur vitesse n'a pas de précision, et Core
-    /// Location la déclare donc invalide.
-    private func startVehicle() {
+    /// Un véhicule roule plein nord, à cette vitesse en m/s, et donne une position par
+    /// seconde. Les trajets de `simctl location` ne conviennent pas : leur vitesse n'a pas
+    /// de précision, et Core Location la déclare donc invalide.
+    private func drive(at speed: Double) {
+        Self.moveVehicle()
+        Self.speed = speed
+        guard vehicle == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { Self.moveVehicle() } }
         RunLoop.main.add(timer, forMode: .common)
         vehicle = timer
     }
 
     private static func moveVehicle() {
-        let meters = 15 * Date.now.timeIntervalSince(departure)
+        let now = Date.now
+        meters += speed * now.timeIntervalSince(movedAt)
+        movedAt = now
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(
             coordinate: CLLocationCoordinate2D(latitude: 44.86 + meters / 111_195, longitude: -0.56),
             altitude: 20, horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, courseAccuracy: 1,
-            speed: 15, speedAccuracy: 0.5, timestamp: .now
+            speed: speed, speedAccuracy: 0.5, timestamp: now
         ))
     }
 
@@ -45,6 +52,8 @@ final class TripUITests: XCTestCase {
 
     override func tearDown() async throws {
         vehicle?.invalidate()
+        vehicle = nil
+        Self.speed = 0
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -124,6 +133,22 @@ final class TripUITests: XCTestCase {
         wait(10, "session active") { button.label == "PAUSE" }
     }
 
+    /// START à l'arrêt, attente du GPS, puis départ à 15 m/s.
+    private func startSessionAndDrive() {
+        drive(at: 0)
+        startSession()
+        wait(40, "GPS OK") { element("gpsStatus").label.contains("GPS OK") }
+        drive(at: 15)
+        wait(40, "départ mesuré") { meters("total") > 0 }
+    }
+
+    /// Une PAUSE en roulant, ou sans position depuis 10 s, peut perdre plus de 30 m : l'écran
+    /// annonce alors « DISTANCE INCOMPLÈTE » plutôt que la pause. Une commande l'efface.
+    private func acknowledgeLoss() {
+        app.buttons["correction+10"].tap()
+        app.buttons["correction−10"].tap()
+    }
+
     private func stopSession() {
         choose("Terminer la session")
         app.alerts.buttons["Terminer"].tap()
@@ -191,9 +216,7 @@ final class TripUITests: XCTestCase {
 
     func test1_SessionComplete() {
         capture("portrait-arrete")
-        startVehicle()
-        startSession()
-        wait(40, "départ mesuré") { meters("total") > 0 }
+        startSessionAndDrive()
         XCTAssertTrue(element("gpsStatus").label.contains("GPS OK"), element("gpsStatus").label)
         capture("portrait-actif")
 
@@ -230,6 +253,7 @@ final class TripUITests: XCTestCase {
         // Pause : compteurs figés, vitesse nulle, traces inaccessibles.
         app.buttons["sessionAction"].tap()
         let pausedAt = Date.now
+        acknowledgeLoss()
         let paused = (meters("total"), meters("partial"))
         pause(5)
         XCTAssertEqual(meters("total"), paused.0)
@@ -277,9 +301,7 @@ final class TripUITests: XCTestCase {
     /// L'application ne quitte pas la mesure quand l'écran passe à autre chose, et une
     /// fermeture brutale ne perd pas la session.
     func test2_ArrierePlanEtFermeture() {
-        startVehicle()
-        startSession()
-        wait(40, "départ mesuré") { meters("total") > 0 }
+        startSessionAndDrive()
         let before = meters("total")
         XCUIDevice.shared.press(.home)
         wait(10, "passage en arrière-plan") { app.state != .runningForeground }
@@ -296,7 +318,7 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(element("notice").label, "SESSION INTERROMPUE")
         capture("session-interrompue")
         app.buttons["sessionAction"].tap()
-        wait(15, "alerte levée") { !element("notice").exists }
+        wait(15, "alerte levée") { !element("notice").exists || element("notice").label == "DISTANCE INCOMPLÈTE" }
         stopSession()
     }
 
@@ -327,6 +349,7 @@ final class TripUITests: XCTestCase {
         app.buttons["Fermer"].tap()
         startSession()
         app.buttons["sessionAction"].tap()
+        acknowledgeLoss()
         XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
         let ordinaryWidth = element("options").frame.width
         let alerts: [(String, CGFloat)] = [("notice", 34), ("calibrationBadge", 14)]

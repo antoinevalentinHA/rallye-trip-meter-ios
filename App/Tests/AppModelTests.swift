@@ -221,7 +221,7 @@ struct AppModelTests {
     @Test("TD-09 : ce qui empêche de mesurer passe avant le reste ; la pause est signalée")
     func noticePriority() async throws {
         model.perform(.sessionAction)
-        drive(source, fixes: 2)
+        drive(source, fixes: 2, speed: 0) // en roulant, la pause ferait perdre 50 m
         model.perform(.sessionAction)
         #expect(Notice(model) == .paused)
         try write("?", to: "calibration.json")
