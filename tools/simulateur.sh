@@ -135,6 +135,38 @@ interface)
     collect_logs "$device" || true
     exit "$status"
     ;;
+sonde)
+    device="$(main_device)"
+    xcrun simctl bootstatus "$device" -b > /dev/null
+    for essai in testA_minuteriePrincipale testB_filSecondaire testD_script; do
+        echo "=== $essai"
+        [[ $essai != testD_script ]] || start_route "$device"
+        xcodebuild test-without-building -project RallyeTripMeter.xcodeproj -scheme RallyeTripMeter \
+            -only-testing:RallyeTripMeterUITests/Sonde/$essai -destination "id=$device" -derivedDataPath "$derived" \
+            > "$reports/$essai.log" 2>&1 || true
+        grep -E "SONDE|error:|Test Case.*(passed|failed)" "$reports/$essai.log" || tail -20 "$reports/$essai.log"
+        data="$(xcrun simctl get_app_container "$device" fr.arsenal.rallyetripmeter data)"
+        rm -rf "$reports/journaux"; mkdir -p "$reports/journaux"
+        find "$data/Documents" "$data/Library/Application Support" -name "*.jsonl" -newer "$reports/compiler.log" -exec mv {} "$reports/journaux/" \;
+        python3 - "$reports/journaux" <<'PY'
+import json, sys
+from pathlib import Path
+for path in sorted(Path(sys.argv[1]).glob("*.jsonl")):
+    print("---", path.name)
+    for t in map(json.loads, path.read_text().splitlines()):
+        if t["type"] == "tick":
+            print("  ", t["tick_elapsed_ms"], t.get("ios_admission"), t.get("ios_age_ms"), t["verdict"], t.get("accuracy_m"), t.get("speed_mps"), t.get("ios_fix_speed_mps"), round(t["total_m"]))
+PY
+    done
+    ;;
+sonde-menu)
+    device="$(large_device)"
+    xcrun simctl bootstatus "$device" -b > /dev/null
+    xcodebuild test-without-building -project RallyeTripMeter.xcodeproj -scheme RallyeTripMeter \
+        -only-testing:RallyeTripMeterUITests/Sonde/testE_menu -destination "id=$device" -derivedDataPath "$derived" \
+        > "$reports/menu.log" 2>&1 || true
+    grep -E "SONDE|error:|Test Case.*(passed|failed)|retry" "$reports/menu.log" || tail -20 "$reports/menu.log"
+    ;;
 petit | grand)
     if [[ "$1" == petit ]]; then device="$(small_device)"; else device="$(large_device)"; fi
     xcrun simctl bootstatus "$device" -b > /dev/null

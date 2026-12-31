@@ -1,328 +1,93 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Antoine VALENTIN
 
+import CoreLocation
 import XCTest
 
-/// Parcours réels sur simulateur. Les positions viennent du simulateur
-/// (`simctl location start`, voir tools/simulateur.sh) et traversent Core Location :
-/// rien n'est injecté dans l'application.
+/// Sonde provisoire : comment nourrir le simulateur iOS 26 en positions.
 @MainActor
-final class TripUITests: XCTestCase {
+final class Sonde: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() async throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
+        continueAfterFailure = true
         app = XCUIApplication()
         app.launch()
-        if app.buttons["sessionAction"].label != "START" { stopSession() }
-        // Chaque essai repart de compteurs nuls, par les commandes de l'utilisateur.
-        choose("Nouveau parcours")
-        app.alerts.buttons["Nouveau parcours"].tap()
-        XCTAssertEqual(meters("total"), 0)
-        XCTAssertEqual(meters("partial"), 0)
     }
 
-    override func tearDown() async throws { XCUIDevice.shared.orientation = .portrait }
+    private var permission: XCUIElement { XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch }
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+    private func run(_ s: TimeInterval) { RunLoop.current.run(until: .now.addingTimeInterval(s)) }
 
-    // MARK: - Outils
-
-    private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    private func element(_ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any)[identifier].firstMatch
-    }
-
-    private func meters(_ identifier: String) -> Double {
-        let text = element(identifier).value as? String ?? ""
-        guard let kilometers = Double(text.replacingOccurrences(of: " km", with: "")) else {
-            XCTFail("Distance illisible : « \(text) »")
-            return .nan
-        }
-        return kilometers * 1000
-    }
-
-    private func wait(_ timeout: TimeInterval, _ what: String, until condition: () -> Bool) {
-        let limit = Date.now.addingTimeInterval(timeout)
-        while !condition() {
-            guard Date.now < limit else {
-                capture("delai-depasse")
-                return XCTFail("Délai dépassé : \(what)")
-            }
-            RunLoop.current.run(until: .now.addingTimeInterval(0.25))
-        }
-    }
-
-    private func pause(_ seconds: TimeInterval) { RunLoop.current.run(until: .now.addingTimeInterval(seconds)) }
-
-    /// Une cible hors d'atteinte est un défaut : dire laquelle, et ce qu'il y a à l'écran.
-    private func press(_ target: XCUIElement) {
-        let limit = Date.now.addingTimeInterval(5)
-        while !target.isHittable, Date.now < limit { pause(0.25) }
-        guard !target.isHittable else { return target.tap() }
-        capture("cible-hors-d-atteinte")
-        for item in app.descendants(matching: .any).allElementsBoundByIndex where !item.identifier.isEmpty {
-            print("DIAGNOSTIC \(item.elementType.rawValue) \(item.identifier) \(item.frame) touchable=\(item.isHittable)")
-        }
-        print("DIAGNOSTIC état \(app.state.rawValue), alertes système \(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count)")
-        XCTFail("Non touchable : \(target)")
-    }
-
-    private func choose(_ item: String) {
-        press(element("options"))
-        let button = app.buttons[item].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 3), "Option absente : \(item)")
-        button.tap()
-    }
-
-    private var permission: XCUIElement {
-        XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-    }
-
-    /// La demande d'autorisation parle la langue du simulateur, l'application le français.
-    private func answerPermission(_ french: String, _ english: String) {
-        permission.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", french, english))
-            .firstMatch.tap()
-    }
-
-    private func startSession() {
-        let button = app.buttons["sessionAction"]
-        button.tap()
-        wait(15, "demande d'autorisation ou session active") { permission.exists || button.label == "PAUSE" }
-        if permission.exists {
-            capture("autorisation")
-            answerPermission("active", "While Using")
-        }
-        wait(10, "session active") { button.label == "PAUSE" }
-    }
-
-    private func stopSession() {
-        choose("Terminer la session")
-        app.alerts.buttons["Terminer"].tap()
-        wait(5, "session arrêtée") { app.buttons["sessionAction"].label == "START" }
-    }
-
-    /// Tout est visible, touchable, lisible et dans l'écran, sans défilement.
-    private func assertEverythingFits(_ context: String) {
-        let screen = app.windows.firstMatch.frame
-        let isLandscape = screen.width > screen.height
-        // Hauteur minimale de chaque élément, en points.
-        let minimums: [(String, CGFloat)] = [
-            ("partial", 140), ("total", 80), ("speed", isLandscape ? 48 : 75),
-            ("correction−100", 56), ("correction−10", 56), ("correction+10", 56), ("correction+100", 56),
-            ("sessionAction", 56), ("options", 44), ("gpsStatus", 14), ("sessionStatus", 14),
-        ]
-        for (identifier, height) in minimums {
-            let item = element(identifier)
-            XCTAssertTrue(item.exists, "\(context) : \(identifier) absent")
-            XCTAssertTrue(screen.contains(item.frame), "\(context) : \(identifier) sort de l'écran \(item.frame)")
-            XCTAssertGreaterThanOrEqual(item.frame.height.rounded(), height, "\(context) : \(identifier) trop petit")
-        }
-        for identifier in ["partial", "options", "sessionAction", "correction−100", "correction−10", "correction+10", "correction+100"] {
-            XCTAssertTrue(element(identifier).isHittable, "\(context) : \(identifier) non touchable")
-        }
-        let all = (minimums.map(\.0) + ["notice", "calibrationBadge"]).filter { element($0).exists }
-        for (index, one) in all.enumerated() {
-            for other in all[(index + 1)...] {
-                let overlap = element(one).frame.intersection(element(other).frame)
-                XCTAssertTrue(overlap.isNull || overlap.width < 1 || overlap.height < 1, "\(context) : \(one) recouvre \(other)")
-            }
-        }
-        XCTAssertEqual(app.scrollViews.count, 0, "\(context) : l'écran principal défile")
-        let partial = element("partial").frame
-        XCTAssertGreaterThan(partial.width * partial.height, element("total").frame.width * element("total").frame.height)
-    }
-
-    private func rotate(_ orientation: UIDeviceOrientation) {
-        XCUIDevice.shared.orientation = orientation
-        wait(5, "rotation") {
-            let screen = app.windows.firstMatch.frame
-            return (screen.width > screen.height) == orientation.isLandscape
-        }
-        pause(1)
-    }
-
-    // MARK: - Essais
-
-    /// Position refusée : aucune session ne démarre, et l'application dit pourquoi.
-    func test0_PositionRefusee() {
-        app.terminate()
-        app.resetAuthorizationStatus(for: .location)
-        defer { app.resetAuthorizationStatus(for: .location) }
-        app.launch()
+    private func start() {
         app.buttons["sessionAction"].tap()
-        wait(15, "demande d'autorisation") { permission.exists }
-        answerPermission("Ne pas", "Don")
-        XCTAssertTrue(app.alerts["GPS non autorisé"].waitForExistence(timeout: 10))
-        capture("position-refusee")
-        app.alerts.buttons["Annuler"].tap()
-        XCTAssertEqual(app.buttons["sessionAction"].label, "START")
-        XCTAssertEqual(element("notice").label, "GPS NON AUTORISÉ")
+        run(3)
+        if permission.exists { permission.buttons.element(boundBy: 1).tap() }
+        run(1)
     }
 
-    func test1_SessionComplete() {
-        capture("portrait-arrete")
-        startSession()
-        wait(40, "départ mesuré") { meters("total") > 0 }
-        XCTAssertTrue(element("gpsStatus").label.contains("GPS OK"), element("gpsStatus").label)
-        capture("portrait-actif")
-
-        // Mesure : le simulateur roule à 15 m/s.
-        let (start, startedAt) = (meters("total"), Date.now)
-        pause(20)
-        let speed = (meters("total") - start) / Date.now.timeIntervalSince(startedAt)
-        XCTAssertEqual(speed, 15, accuracy: 2, "Distance mesurée incohérente avec la vitesse simulée")
-
-        // Correction : le partiel seul.
-        let before = meters("partial") - meters("total")
-        app.buttons["correction+100"].tap()
-        XCTAssertEqual(meters("partial") - meters("total") - before, 100, accuracy: 25)
-
-        // Le menu reste ouvert et utilisable pendant que les compteurs défilent.
-        press(element("options"))
-        let resetTotal = app.buttons["Réinitialiser total"].firstMatch
-        XCTAssertTrue(resetTotal.waitForExistence(timeout: 3))
-        pause(5)
-        XCTAssertTrue(resetTotal.isHittable, "Menu refermé par le rafraîchissement")
-        resetTotal.tap()
-        let kept = meters("partial")
-        app.alerts.buttons["Réinitialiser"].tap()
-        XCTAssertLessThan(meters("total"), 100)
-        XCTAssertGreaterThanOrEqual(meters("partial"), kept)
-
-        // Rotation : rien n'est perdu (TD-13).
-        let beforeRotation = meters("total")
-        rotate(.landscapeLeft)
-        XCTAssertGreaterThanOrEqual(meters("total"), beforeRotation)
-        assertEverythingFits("paysage actif")
-        capture("paysage-actif")
-
-        // Pause : compteurs figés, vitesse nulle, traces inaccessibles.
-        app.buttons["sessionAction"].tap()
-        let paused = (meters("total"), meters("partial"))
-        pause(5)
-        XCTAssertEqual(meters("total"), paused.0)
-        XCTAssertEqual(meters("partial"), paused.1)
-        XCTAssertEqual(element("speed").value as? String, "0 km/h")
-        XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
-        capture("paysage-pause")
-        rotate(.portrait)
-        press(element("options"))
-        XCTAssertTrue(app.buttons["Traces"].firstMatch.waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["Traces"].firstMatch.isEnabled)
-        capture("options")
+    private func stop() {
+        element("options").tap()
         app.buttons["Terminer la session"].firstMatch.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
-        capture("confirmation")
-        app.alerts.buttons["Annuler"].tap()
-        XCTAssertEqual(app.buttons["sessionAction"].label, "REPRISE")
-
-        // Reprise : plus de 150 m roulés pendant la pause ne sont pas rattrapés (I-12), et
-        // la mesure repart aussitôt.
-        app.buttons["sessionAction"].tap()
-        wait(20, "mesure reprise") { meters("total") > paused.0 }
-        XCTAssertLessThan(meters("total") - paused.0, 100)
-
-        // Remise à zéro du partiel : le total est intact.
-        let total = meters("total")
-        element("partial").tap()
-        XCTAssertLessThan(meters("partial"), 200)
-        XCTAssertGreaterThanOrEqual(meters("total"), total)
-        stopSession()
-        capture("portrait-termine")
-
-        // Trace, seulement maintenant.
-        choose("Traces")
-        let trace = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'gpslog_'")).firstMatch
-        XCTAssertTrue(trace.waitForExistence(timeout: 10))
-        capture("traces-liste")
-        trace.tap()
-        XCTAssertTrue(element("trackShape").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["exportTrace"].exists)
-        capture("traces-detail")
+        app.alerts.buttons["Terminer"].tap()
+        run(2)
     }
 
-    /// L'application ne quitte pas la mesure quand l'écran passe à autre chose, et une
-    /// fermeture brutale ne perd pas la session.
-    func test2_ArrierePlanEtFermeture() {
-        startSession()
-        wait(40, "départ mesuré") { meters("total") > 0 }
-        let before = meters("total")
-        XCUIDevice.shared.press(.home)
-        pause(20)
-        app.activate()
-        wait(5, "retour") { app.buttons["sessionAction"].exists }
-        XCTAssertGreaterThan(meters("total") - before, 240, "Mesure suspendue en arrière-plan")
-
-        let beforeKill = meters("total")
-        app.terminate()
-        app.launch()
-        XCTAssertEqual(app.buttons["sessionAction"].label, "REPRISE")
-        XCTAssertEqual(meters("total"), beforeKill, accuracy: 90) // au plus 5 s perdues
-        XCTAssertEqual(element("notice").label, "SESSION INTERROMPUE")
-        capture("session-interrompue")
-        app.buttons["sessionAction"].tap()
-        wait(15, "alerte levée") { !element("notice").exists }
-        stopSession()
+    nonisolated static func fix(_ t: Double) -> XCUILocation {
+        XCUILocation(location: CLLocation(
+            coordinate: .init(latitude: 44.86 + 15 * t / 111_195, longitude: -0.56), altitude: 20,
+            horizontalAccuracy: 5, verticalAccuracy: 5, course: 0, courseAccuracy: 1,
+            speed: 15, speedAccuracy: 0.5, timestamp: .now
+        ))
     }
 
-    func test3_Calibration() {
-        for _ in 0..<10 { app.buttons["correction+100"].tap() }
-        XCTAssertEqual(meters("partial"), 1000)
-        choose("Calibration")
-        for _ in 0..<5 { app.buttons["+0.010"].tap() }
-        let coefficient = NSPredicate(format: "label CONTAINS '1.050' OR value CONTAINS '1.050'")
-        XCTAssertTrue(app.descendants(matching: .any).matching(coefficient).firstMatch.exists)
-        capture("calibration")
-        app.buttons["Fermer"].tap()
-        XCTAssertEqual(meters("partial"), 1050)
-        XCTAssertEqual(element("calibrationBadge").label, "CAL 1.050")
-        capture("portrait-calibre")
-        choose("Calibration")
-        app.buttons["Réinitialiser"].tap()
-        app.buttons["Fermer"].tap()
-        XCTAssertEqual(meters("partial"), 1000)
-    }
-
-    /// Joué sur plusieurs tailles d'iPhone, dans le cas le plus chargé : alerte, calibration
-    /// et distances à quatre chiffres.
-    func test4_Disposition() {
-        let model = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "iPhone"
-        for _ in 0..<12 { app.buttons["correction+100"].tap() }
-        choose("Calibration")
-        app.buttons["+0.010"].tap()
-        app.buttons["Fermer"].tap()
-        startSession()
-        app.buttons["sessionAction"].tap()
-        XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
-        for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
-            rotate(orientation)
-            assertEverythingFits("\(model) \(name)")
-            capture("\(model) \(name)")
+    private func observe(_ name: String) {
+        for i in 0..<10 {
+            print("SONDE \(name) \(i) gps=\(element("gpsStatus").label) total=\(element("total").value ?? "?") vitesse=\(element("speed").value ?? "?")")
+            run(2)
         }
+    }
 
-        // Même écran avec la plus grande taille de texte que l'écran principal suit.
-        rotate(.portrait)
-        app.terminate()
-        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        app.launch()
-        for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
-            rotate(orientation)
-            assertEverythingFits("\(model) \(name), grand texte")
-            capture("\(model) \(name) grand texte")
+    private func drive(_ name: String) {
+        print("SONDE \(name) prise en charge \(XCUIDevice.shared.supportsPressureInteraction)")
+        start(); observe(name)
+        app.terminate(); app.launch(); print("SONDE \(name) relancée")
+        start(); observe(name + " bis"); stop()
+    }
+
+    func testA_minuteriePrincipale() {
+        let begin = Date.now
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { XCUIDevice.shared.location = Self.fix(Date.now.timeIntervalSince(begin)) }
         }
-        rotate(.portrait)
-        app.terminate()
-        app.launchArguments = []
-        app.launch()
-        choose("Calibration")
-        app.buttons["Réinitialiser"].tap()
-        app.buttons["Fermer"].tap()
-        stopSession()
+        RunLoop.main.add(timer, forMode: .common)
+        drive("A"); timer.invalidate()
+    }
+
+    func testB_filSecondaire() {
+        let begin = Date.now
+        nonisolated(unsafe) let device = XCUIDevice.shared
+        let timer = DispatchSource.makeTimerSource(queue: .global())
+        timer.schedule(deadline: .now(), repeating: 1)
+        timer.setEventHandler { device.setValue(Self.fix(Date.now.timeIntervalSince(begin)), forKey: "location") }
+        timer.resume()
+        drive("B"); timer.cancel()
+    }
+
+    /// Trajet lancé par le script juste avant.
+    func testD_script() { drive("D") }
+
+    func testE_menu() {
+        for i in 0..<8 {
+            app.terminate(); app.launch()
+            let begin = Date.now
+            element("options").tap()
+            let item = app.buttons["Calibration"].firstMatch
+            let found = item.waitForExistence(timeout: 5)
+            item.tap()
+            let ok = app.buttons["Fermer"].waitForExistence(timeout: 5)
+            print("SONDE E \(i) trouvé=\(found) ouvert=\(ok) en \(Date.now.timeIntervalSince(begin)) s")
+            app.buttons["Fermer"].tap()
+        }
     }
 }

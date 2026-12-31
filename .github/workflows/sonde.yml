@@ -1,0 +1,21 @@
+name: Sonde provisoire
+on:
+  push:
+    branches: [claude/sonde-position]
+permissions:
+  contents: read
+jobs:
+  sonde:
+    name: Sonde ${{ matrix.essai }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    strategy:
+      fail-fast: false
+      matrix:
+        essai: [sonde, sonde-menu]
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/simulateur.sh compiler
+      - run: tools/simulateur.sh ${{ matrix.essai }}
