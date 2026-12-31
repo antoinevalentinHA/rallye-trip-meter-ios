@@ -16,6 +16,7 @@ Compteur de distance GPS pour rallyes au roadbook : partiel remis à zéro d'un 
 - **Toucher le partiel** le remet à zéro. **−100, −10, +10, +100** le corrigent sans changer le total.
 - **Options** : terminer la session, nouveau parcours, calibration, traces.
 - « DISTANCE NON MESURÉE » s'affiche dès que le GPS ne permet plus de compter. Rien n'est rattrapé au retour du signal : corrigez le partiel au repère suivant.
+- « DISTANCE INCOMPLÈTE » dit que plus de 30 m n'ont pas été comptés, « DISTANCE INCERTAINE » que la vitesse reçue ne suffit pas à distinguer un arrêt d'un déplacement lent.
 
 L'application ne guide pas et n'affiche aucune carte. La trace d'un parcours se consulte une fois la session terminée.
 

@@ -426,7 +426,7 @@ struct MissingDistanceTests {
     @Test("PAUSE ou arrêt sans rien de perdu : aucune alerte", arguments: endings)
     func nothingLostAtCommand(command: TripCommand) {
         let rolling = driving(speed: 25)
-        rolling.tick(2)
+        rolling.tick() // 27 m perdus, sous le seuil
         let creeping = driving()
         creeping.stand(seconds: 20)
         creeping.drive(seconds: 2, speed: 10)
@@ -456,6 +456,71 @@ struct MissingDistanceTests {
             bench.fix(speed: speed)
             #expect(incident(bench) == (speed > 0 ? .missingDistance : nil))
         }
+    }
+
+    /// La perte va de la commande à la date de la position, pas à son arrivée.
+    @Test("A-10 : la livraison lente d'une position n'est pas une perte", arguments: [TripCommand.sessionAction, .newRun], [false, true])
+    func slowDelivery(command: TripCommand, isLost: Bool) {
+        let bench = driving(speed: 33)
+        if command == .sessionAction { bench.runtime.perform(command); bench.tick(2); bench.north += 66 }
+        bench.fix(speed: 33)
+        bench.clock.advance(byMillis: isLost ? 100 : 900)
+        bench.runtime.perform(command)
+        // Position datée de 0,1 s après la commande, ou de 1 s : 3 m ou 33 m non comptés.
+        bench.clock.advance(byMillis: isLost ? 2_000 : 1_100)
+        bench.north += isLost ? 36 : 33
+        bench.fix(speed: 33, age: 1_000)
+        #expect(incident(bench) == (isLost ? .missingDistance : nil))
+    }
+
+    @Test("A-10 : START en roulant, première position moins de 2 s après", arguments: [(15.0, false), (25, true), (33, true)])
+    func startWhileRolling(speed: Double, isLost: Bool) {
+        let bench = Bench()
+        bench.runtime.perform(.sessionAction)
+        bench.clock.advance(byMillis: 1_900)
+        bench.north += 1.9 * speed
+        bench.fix(speed: speed, age: 0)
+        #expect(incident(bench) == (isLost ? .missingDistance : nil))
+    }
+
+    @Test("A-10 : première position sans vitesse, la suivante dit ce que l'attente a coûté", arguments: [(1, true), (3, true), (5, false)])
+    func firstFixWithoutSpeed(speedless: Int, isAnnounced: Bool) {
+        let bench = Bench()
+        bench.runtime.perform(.sessionAction)
+        bench.tick(25)
+        bench.north += 15 * 25
+        bench.drive(seconds: speedless, speed: -1)
+        #expect(incident(bench) == nil)
+        bench.drive(seconds: 20)
+        #expect(incident(bench) == (isAnnounced ? .missingDistance : nil))
+    }
+
+    @Test("A-10 : les fins de phase en roulant s'additionnent")
+    func rollingPausesAddUp() {
+        let bench = driving()
+        for cycle in 1...2 { // 13,5 m perdus à chaque PAUSE et à chaque REPRISE
+            bench.clock.advance(byMillis: 800)
+            bench.runtime.perform(.sessionAction)
+            #expect(incident(bench) == (cycle == 2 ? .missingDistance : nil), "pause \(cycle)")
+            bench.clock.advance(byMillis: 200)
+            bench.fix()
+            bench.runtime.perform(.sessionAction)
+            bench.drive(seconds: 5)
+        }
+    }
+
+    @Test("A-10 : après une avancée jugée, des vitesses parasites plus faibles ne sont pas crues")
+    func parkedAfterShortHop() {
+        let bench = driving()
+        bench.stand(seconds: 20)
+        for speed in [2.0, 4.5, 3, 1] { bench.drive(seconds: 1, speed: speed) }
+        let parked = bench.north
+        for second in 1...600 { // véhicule arrêté, position qui saute de 7 m
+            bench.tick()
+            bench.north = parked - (second % 10 < 5 ? 0 : 7)
+            bench.fix(speed: 1.5)
+        }
+        #expect(incident(bench) == nil)
     }
 
     @Test("A-10 : REPRISE en roulant, signal perdu, première position à un feu ou sans vitesse", arguments: [0.0, -1], [9, 60])
@@ -659,15 +724,14 @@ struct MissingDistanceTests {
     @Test("Un nouveau parcours ou une nouvelle session ne commence jamais incomplet", arguments: [TripCommand.newRun, .stop])
     func freshStart(command: TripCommand) {
         let bench = driving()
-        bench.stand(seconds: 20)
-        bench.drive(seconds: 2)
-        bench.runtime.perform(.sessionAction) // 22 m perdus par la pause : pas assez pour l'alerte
+        bench.clock.advance(byMillis: 1_700)
+        bench.runtime.perform(.sessionAction) // 27 m perdus par la pause : pas assez pour l'alerte
+        #expect(incident(bench) == nil)
         bench.runtime.perform(.sessionAction)
         bench.runtime.perform(command)
         if command == .stop { bench.runtime.perform(.sessionAction) }
-        bench.drive(seconds: 1) // 15 m de plus
-        #expect(incident(bench) == nil)
-        bench.runtime.perform(.sessionAction)
+        bench.clock.advance(byMillis: 1_700)
+        bench.fix() // 24 m de plus
         #expect(incident(bench) == nil)
     }
 

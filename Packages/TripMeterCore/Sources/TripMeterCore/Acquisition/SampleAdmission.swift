@@ -62,11 +62,17 @@ public struct SampleAdmission: Sendable {
         /// Présent pour toute position exploitable : mesurée, intercalée ou relue.
         public var sample: LocationSample?
         public var reset: ReferenceResetReason?
+        /// Temps écoulé depuis la date de la position, autant que l'heure permette de le savoir.
+        public var ageMillis: Int64
 
-        init(_ outcome: AdmissionOutcome, sample: LocationSample? = nil, reset: ReferenceResetReason? = nil) {
+        init(
+            _ outcome: AdmissionOutcome, sample: LocationSample? = nil, reset: ReferenceResetReason? = nil,
+            ageMillis: Int64 = 0
+        ) {
             self.outcome = outcome
             self.sample = sample
             self.reset = reset
+            self.ageMillis = ageMillis
         }
     }
 
@@ -129,7 +135,9 @@ public struct SampleAdmission: Sendable {
             return Decision(.betweenSamples, sample: sample)
         }
         lastMeasuredMillis = fix.timestampMillis
-        return Decision(.measured, sample: sample, reset: reset)
+        return Decision(
+            .measured, sample: sample, reset: reset, ageMillis: max(0, sourceNow - fix.timestampMillis)
+        )
     }
 
     /// Vrai si la mesure était en cours à cette date, compte tenu du doute sur l'heure.

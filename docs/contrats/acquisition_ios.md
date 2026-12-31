@@ -77,21 +77,22 @@ La machine est conservée à la reprise, comme sur Android : la remettre à l'ar
 
 **A-6.** Après une rupture, la première position admise ne sert que de référence.
 
-**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage. L'application compare ce que la vitesse reçue dit avoir été roulé à ce que le filtre a compté. La vitesse suit les virages et reste nulle quand la position dérive à l'arrêt. Les pertes s'additionnent pendant toute la session, pauses comprises. Chaque distance comptée en retire 1 %, l'écart ordinaire du compteur dans les virages, sans que le cumul descende sous zéro : une longue route sans perte n'excuse pas un tunnel. L'alerte s'affiche au-dessus de 30 m. Un nouveau parcours, ou la commande qui efface l'alerte, remet le cumul à zéro. Cette estimation ne modifie jamais les compteurs.
+**A-10.** Une distance perdue est annoncée : « DISTANCE INCOMPLÈTE » reste affiché jusqu'à la prochaine commande de l'équipage, ou jusqu'à une fermeture de l'application, que « SESSION INTERROMPUE » annonce à sa place. L'application compare ce que la vitesse reçue dit avoir été roulé à ce que le filtre a compté. La vitesse suit les virages et reste nulle quand la position dérive à l'arrêt. Les pertes s'additionnent pendant toute la session, pauses comprises. Chaque distance comptée en retire 1 %, l'écart ordinaire du compteur dans les virages, sans que le cumul descende sous zéro : une longue route sans perte n'excuse pas un tunnel. L'alerte s'affiche au-dessus de 30 m. Un nouveau parcours, ou la commande qui efface l'alerte, remet le cumul à zéro. Cette estimation ne modifie jamais les compteurs.
 
 | Situation | Distance perdue retenue |
 |---|---|
 | Silence, changement d'heure, position aberrante, départ qui n'aboutit pas | durée multipliée par la vitesse moyenne avant et après |
 | Segment compté en ligne droite par-dessus un virage ou un demi-tour | ce que la vitesse donne en plus, au-delà de 5 m |
-| Retour près du point d'arrêt | l'aller et le retour, si la vitesse a atteint 4 m/s ; en dessous, un téléphone posé donne les mêmes valeurs |
-| Attente de la première position après REPRISE ou NOUVEAU PARCOURS | sa durée multipliée par la vitesse moyenne avant et après |
-| Même attente après START, ou après une REPRISE sans signal depuis plus de 3 s | si elle dépasse 2 s, sa durée multipliée par la vitesse reçue |
+| Retour près du point d'arrêt | l'aller et le retour, si la vitesse a atteint 4 m/s pendant ce mouvement ; en dessous, un téléphone posé donne les mêmes valeurs |
+| De START, REPRISE ou NOUVEAU PARCOURS à la date de la première position | durée multipliée par la vitesse moyenne avant et après ; sans position dans les 3 s qui précèdent la commande, par la première vitesse reçue |
 | REPRISE sans signal, puis plus de 10 s d'attente | déplacement depuis la dernière position connue, s'il dépasse 100 m |
-| PAUSE ou arrêt | le départ non confirmé et, après plus de 2 s de silence, sa durée multipliée par la dernière vitesse |
+| De la date de la dernière position à PAUSE ou à l'arrêt | durée multipliée par la dernière vitesse, plus le départ non confirmé |
 | PAUSE ou arrêt après plus de 10 s sans aucune position, ni juste avant la phase | alerte dans tous les cas |
 | Vitesse reçue nulle en roulant | déplacement de plus de 100 m en ligne droite sans rien compter |
 
-Une vitesse absente est remplacée par la dernière reçue pendant 3 s, puis vaut zéro. Une vitesse inférieure à 0,5 m/s vaut zéro.
+Une vitesse absente est remplacée par la dernière reçue pendant 3 s, puis vaut zéro. Pour la première position, elle est remplacée par la suivante, si elle arrive dans les 3 s. Une vitesse inférieure à 0,5 m/s vaut zéro.
+
+Le délai de livraison d'une position n'est pas une perte : la durée s'arrête à sa date, corrigée selon A-5. Si l'heure de l'iPhone est fausse, ce délai est inconnu : la perte est alors exagérée d'autant au départ, et sous-estimée à la PAUSE.
 
 ## 6. Surveillance
 

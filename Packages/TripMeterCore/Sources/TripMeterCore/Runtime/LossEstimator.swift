@@ -24,9 +24,14 @@ struct LossEstimator {
     private var pendingMeters = 0.0
     /// Plus grande vitesse reçue pendant ce temps.
     private var pendingTopSpeed = 0.0
-    private var last: (speed: Double, dateMillis: Int64?, atMillis: Int64)?
-    /// Instant jusqu'auquel le temps écoulé est déjà pris en compte.
+    /// Part de `pendingMeters` qu'une vitesse certaine a prouvée.
+    private var provenMeters = 0.0
+    private var last: (speed: Double, dateMillis: Int64?)?
+    /// Instant jusqu'auquel le temps écoulé est déjà pris en compte : celui où le véhicule
+    /// était à la dernière position, et non celui où elle est arrivée.
     private var elapsedUpToMillis: Int64 = 0
+    /// Attente de la première position, tant qu'aucune vitesse ne dit ce qu'elle a coûté.
+    private var unpricedWait: (millis: Int64, atMillis: Int64)?
     private var countedUpTo: LocationSample?
 
     init(policy: AcquisitionPolicy) { self.policy = policy }
@@ -34,14 +39,17 @@ struct LossEstimator {
     var isSignificant: Bool { lostMeters > policy.lossAlertMeters }
 
     /// Nouvelle session, nouveau parcours, ou alerte vue par l'équipage.
-    mutating func clear() { (lostMeters, countedUpTo) = (0.0, nil) }
+    mutating func clear() { (lostMeters, countedUpTo, unpricedWait) = (0.0, nil, nil) }
 
     /// START, REPRISE ou NOUVEAU PARCOURS. Une position reçue juste avant dit à quelle
     /// vitesse roule le véhicule, et d'où il part.
     mutating func begin(atMillis now: Int64) {
-        (startedAtMillis, elapsedUpToMillis) = (now, now)
-        (pendingMeters, pendingTopSpeed, countedUpTo, last) = (0.0, 0.0, latest?.sample, nil)
-        if let latest, now - latest.atMillis <= policy.speedTimeoutMillis { last = (speed(atMillis: now), nil, now) }
+        (startedAtMillis, elapsedUpToMillis, unpricedWait) = (now, now, nil)
+        (pendingMeters, pendingTopSpeed, provenMeters) = (0.0, 0.0, 0.0)
+        (countedUpTo, last) = (latest?.sample, nil)
+        if let latest, now - latest.atMillis <= policy.speedTimeoutMillis {
+            last = (speed(atMillis: now) ?? 0.0, nil)
+        }
     }
 
     mutating func didReceive(_ sample: LocationSample, atMillis now: Int64) {
@@ -50,38 +58,42 @@ struct LossEstimator {
     }
 
     /// `didReceive` doit précéder.
-    mutating func didMeasure(_ sample: LocationSample, _ outcome: MeasurementPipeline.Outcome, atMillis now: Int64) {
-        let (speed, date) = (speed(atMillis: now), sample.point.timestampMillis)
+    mutating func didMeasure(
+        _ sample: LocationSample, _ outcome: MeasurementPipeline.Outcome, ageMillis: Int64, atMillis now: Int64
+    ) {
+        let (knownSpeed, date) = (speed(atMillis: now), sample.point.timestampMillis)
+        let speed = knownSpeed ?? 0.0
+        var elapsed = max(0, now - ageMillis - elapsedUpToMillis)
         if let last {
             // Les dates disent quand le véhicule roulait, même si les positions arrivent d'un
             // bloc. Un changement d'heure les fausse : elles reculent, avancent plus que le
             // temps écoulé, ou font paraître le déplacement impossible.
-            var elapsed = now - elapsedUpToMillis
             if let date, let previous = last.dateMillis, date >= previous, outcome.verdict != .rejectedImplausibleJump {
                 elapsed = min(elapsed, date - previous)
             }
-            // Au rythme ordinaire, aucun lot n'attend : l'écart restant vient d'un changement d'heure.
-            let sinceLast = now - last.atMillis
-            let isOrdinary = sinceLast >= policy.samplingIntervalMillis && sinceLast <= policy.ordinarySilenceMillis
-            elapsedUpToMillis = isOrdinary ? now : elapsedUpToMillis + elapsed
             pendingMeters += Double(elapsed) / 1_000 * (last.speed + speed) / 2
         } else {
             // Repris sans signal : seule une longue attente laisse supposer que le déplacement
             // n'a pas eu lieu pendant la pause.
             if now - startedAtMillis <= policy.gpsLostAfterMillis { countedUpTo = nil }
-            elapsedUpToMillis = now
-            pendingMeters += silentMeters(since: startedAtMillis, atMillis: now, speed: speed)
+            pendingMeters += Double(elapsed) / 1_000 * speed
+            if knownSpeed == nil { unpricedWait = (elapsed, now) }
         }
-        last = (speed, date, now)
+        elapsedUpToMillis = now - ageMillis
+        if let wait = unpricedWait, let knownSpeed {
+            if now - wait.atMillis <= policy.speedTimeoutMillis { lostMeters += Double(wait.millis) / 1_000 * knownSpeed }
+            unpricedWait = nil
+        }
+        last = (speed, date)
         pendingTopSpeed = max(pendingTopSpeed, speed)
         settle(sample, outcome)
-        if pendingMeters == 0 { pendingTopSpeed = 0.0 }
+        if pendingMeters == 0 { (pendingTopSpeed, provenMeters) = (0.0, 0.0) }
     }
 
     /// PAUSE ou arrêt : ce qui attendait d'être compté ne le sera plus.
     mutating func finish(atMillis now: Int64) {
         if let last {
-            pendingMeters += silentMeters(since: last.atMillis, atMillis: now, speed: last.speed)
+            pendingMeters += Double(max(0, now - elapsedUpToMillis)) / 1_000 * last.speed
         } else if now - startedAtMillis > policy.gpsLostAfterMillis {
             pendingMeters = .infinity // aucune position : rien ne dit que le véhicule était arrêté
         }
@@ -109,7 +121,12 @@ struct LossEstimator {
             // Près du centre d'arrêt : soit le véhicule y est revenu et le trajet ne sera pas
             // crédité, soit il n'a pas bougé et de petites vitesses sont fausses.
             let remaining = Haversine.distanceMeters(from: center.point, to: sample.point)
-            if pendingTopSpeed >= policy.certainMotionMetersPerSecond { keepPending(remaining) } else { pendingMeters = 0.0 }
+            if pendingTopSpeed >= policy.certainMotionMetersPerSecond {
+                keepPending(remaining)
+                provenMeters = pendingMeters
+            }
+            pendingMeters = min(pendingMeters, provenMeters)
+            pendingTopSpeed = 0.0 // ce mouvement est jugé : il ne rend pas crédibles les vitesses suivantes
         }
         countedUpTo = countedUpTo ?? sample
     }
@@ -122,15 +139,8 @@ struct LossEstimator {
     }
 
     /// Une vitesse absente est remplacée par la dernière reçue, si elle est récente.
-    private func speed(atMillis now: Int64) -> Double {
-        guard let latestSpeed, now - latestSpeed.atMillis <= policy.speedTimeoutMillis,
-              latestSpeed.value >= policy.stationarySpeedMetersPerSecond
-        else { return 0.0 }
-        return latestSpeed.value
-    }
-
-    /// Nulle tant que le silence est ordinaire.
-    private func silentMeters(since start: Int64, atMillis now: Int64, speed: Double) -> Double {
-        now - start > policy.ordinarySilenceMillis ? Double(now - start) / 1_000 * speed : 0.0
+    private func speed(atMillis now: Int64) -> Double? {
+        guard let latestSpeed, now - latestSpeed.atMillis <= policy.speedTimeoutMillis else { return nil }
+        return latestSpeed.value >= policy.stationarySpeedMetersPerSecond ? latestSpeed.value : 0.0
     }
 }

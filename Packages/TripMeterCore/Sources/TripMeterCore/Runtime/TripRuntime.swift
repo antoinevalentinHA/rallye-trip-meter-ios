@@ -201,7 +201,7 @@ public final class TripRuntime {
         switch decision.outcome {
         case .measured:
             note.unmeasured = nil
-            measure(decision.sample, note)
+            measure(decision.sample, ageMillis: decision.ageMillis, note)
         case .duplicate:
             note.unmeasured = nil
             if let sample = decision.sample { logDuplicate(sample, note) }
@@ -225,7 +225,7 @@ public final class TripRuntime {
         persistPeriodically()
     }
 
-    private func measure(_ sample: LocationSample?, _ note: TickLogAnnotations) {
+    private func measure(_ sample: LocationSample?, ageMillis: Int64 = 0, _ note: TickLogAnnotations) {
         // En pause, la position ne sert qu'au statut GPS : ni ancre, ni journal.
         guard state.sessionState == .running else { return }
         let previousTotal = state.totalDistanceMeters
@@ -240,7 +240,7 @@ public final class TripRuntime {
         if let sample {
             lastMeasured = sample
             if filterState.movingStreak == 0 { settleReset(credited: outcome.deltaTotalMeters) }
-            losses.didMeasure(sample, outcome, atMillis: clock.monotonicMillis)
+            losses.didMeasure(sample, outcome, ageMillis: ageMillis, atMillis: clock.monotonicMillis)
             reviewLosses()
         }
         log(sample, outcome.previousAnchor, outcome.sampleIsNew, outcome.verdict,

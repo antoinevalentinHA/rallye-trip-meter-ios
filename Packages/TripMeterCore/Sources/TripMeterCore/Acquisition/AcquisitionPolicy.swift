@@ -35,8 +35,6 @@ public struct AcquisitionPolicy: Equatable, Sendable {
     public var lossAlertMeters = 30.0
     /// Écart ordinaire : 1 % de la distance comptée, pour les virages coupés.
     public var ordinaryLossShare = 0.01
-    /// Attente ordinaire d'une position livrée chaque seconde, jusqu'à 1 s après sa date.
-    public var ordinarySilenceMillis: Int64 = 2_000
     /// Écart ordinaire entre un segment compté et la vitesse reçue.
     public var lossNoiseMeters = 5.0
     /// Vitesse prouvant un déplacement : des téléphones posés ont reçu jusqu'à 3,1 m/s.

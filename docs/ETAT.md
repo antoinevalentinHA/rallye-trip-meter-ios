@@ -7,7 +7,7 @@ Version 0.1.0, non publiée, au 31 décembre 2026. Ce document dit ce qui est fa
 | Écrit | Toutes les fonctions de la version Android de référence |
 | Compilé | Le cœur sous Linux et macOS ; l'application pour simulateur, et pour iPhone sans signature |
 | Testé automatiquement | Le cœur (tests, banc Android/iOS, mutation) ; l'application (tests unitaires et d'interface) |
-| Exécuté sur simulateur | L'application : parcours complet, arrière-plan, fermeture, dispositions portrait et paysage, sur iOS 18.5 et 26.2 |
+| Exécuté sur simulateur | L'application : parcours complet, arrière-plan, fermeture, dispositions portrait et paysage, sur iOS 26.2 ; tests unitaires et disposition sur petit et grand iPhone, sur iOS 18.5 |
 | Validé sur un véritable iPhone | **Rien** |
 | Validé sur route, exactitude | **Rien** |
 
@@ -31,13 +31,15 @@ Réception GPS réelle, écran verrouillé, consommation, chaleur, lecture en pl
 
 - La distance parcourue sans signal n'est jamais comblée, ni un lot de positions livré en retard après une suspension. Une perte de signal, un changement d'heure, une pause ou un arrêt dans les 8 s qui suivent un départ fait perdre ce début de trajet.
 - « DISTANCE INCOMPLÈTE » s'affiche quand les pertes cumulées dépassent 30 m ([A-10](contrats/acquisition_ios.md)). En dessous, ou si elles restent inférieures à 1 % de la distance comptée, rien ne s'affiche. Des pertes plus grandes peuvent rester muettes :
-  - première position reçue à l'arrêt après un START donné en roulant sans signal : seul « GPS RECHERCHE » était affiché ;
-  - véhicule arrêté qui perd le signal, repart, puis touche PAUSE ou STOP avant de l'avoir retrouvé : seuls la vitesse « — », puis « GPS PERDU » après 10 s, étaient affichés ;
+  - START ou REPRISE sans signal en roulant, puis première position reçue à l'arrêt : seul « GPS RECHERCHE » ou « GPS PERDU » était affiché. À la REPRISE, un déplacement de plus de 100 m est annoncé si l'attente a dépassé 10 s ;
+  - START ou REPRISE sans signal en roulant, puis PAUSE ou STOP dans les 10 s ;
+  - premières positions sans vitesse pendant plus de 3 s : seul « GPS DÉGRADÉ » s'affiche ;
+  - véhicule arrêté qui perd le signal, repart, puis s'arrête à moins de 100 m avant de le retrouver, comme dans un parking souterrain, ou touche PAUSE ou STOP sans l'avoir retrouvé : seuls la vitesse « — », puis « GPS PERDU » après 10 s, étaient affichés ;
   - avancées à moins de 14 km/h : annoncées après une centaine de mètres en ligne droite, jamais en tournant autour du point d'arrêt ;
-  - les deux dernières secondes avant une PAUSE en roulant ;
   - lacets très serrés : le filtre coupe moins de 5 m par virage, soit environ 1 % de la distance.
-- L'alerte peut aussi s'afficher à tort ou exagérer la perte : vitesse fausse de plus de 14 km/h à l'arrêt, signal perdu juste avant de se garer ou pendant un arrêt.
-- Chaque REPRISE en roulant perd jusqu'à une seconde de route, le temps de recevoir une position ; si l'heure de l'iPhone est fausse, START et REPRISE en perdent 2 à 4 s. Ces pertes s'ajoutent aux autres pour l'alerte.
+- L'alerte peut aussi s'afficher à tort ou exagérer la perte : vitesse fausse de plus de 14 km/h à l'arrêt, signal perdu juste avant de se garer ou pendant un arrêt, REPRISE sans signal après un déplacement en pause.
+- Sur un long trajet sans incident, l'alerte finit parfois par s'afficher, car le filtre perd réellement plus que son écart ordinaire de 1 %. C'est le cas de trois des sept trajets enregistrés, rejoués en boucle, après 5 à 8 km.
+- START et REPRISE en roulant perdent jusqu'à une seconde de route, le temps de recevoir une position ; PAUSE en perd autant, plus le délai de livraison. Si l'heure de l'iPhone est fausse, START et REPRISE en perdent 2 à 4 s. Ces pertes s'ajoutent aux autres pour l'alerte : quelques pauses à vive allure suffisent à l'afficher.
 - Un iPhone en retard de moins de 2 s, dont les positions arrivent avec au moins autant de retard, compte à tort ce qui a été roulé pendant cette durée avant une REPRISE : 25 m à 90 km/h pour 1 s. Réglez l'heure sur « automatique ».
 - Partiel remis à zéro dans les 15 premiers mètres d'un départ : ces mètres restent comptés.
 - Une application fermée ne mesure plus. À la réouverture, la session est en pause et l'écran le dit.
