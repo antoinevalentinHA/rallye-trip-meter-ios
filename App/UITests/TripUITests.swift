@@ -12,9 +12,15 @@ final class TripUITests: XCTestCase {
     private var vehicle: Timer?
     private static let departure = Date.now
 
-    /// Un véhicule roule plein nord à 15 m/s pendant tous les essais. Les trajets de
+    /// Un véhicule roule plein nord à 15 m/s jusqu'à la fin de l'essai. Les trajets de
     /// `simctl location` ne conviennent pas : leur vitesse n'a pas de précision, et Core
     /// Location la déclare donc invalide.
+    private func startVehicle() {
+        let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { Self.moveVehicle() } }
+        RunLoop.main.add(timer, forMode: .common)
+        vehicle = timer
+    }
+
     private static func moveVehicle() {
         let meters = 15 * Date.now.timeIntervalSince(departure)
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(
@@ -26,9 +32,6 @@ final class TripUITests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
-        let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { Self.moveVehicle() } }
-        RunLoop.main.add(timer, forMode: .common)
-        vehicle = timer
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launch()
@@ -128,7 +131,8 @@ final class TripUITests: XCTestCase {
     }
 
     /// Tout est visible, touchable, lisible et dans l'écran, sans défilement.
-    private func assertEverythingFits(_ context: String) {
+    /// `alerts` : ce qui doit s'afficher en plus dans ce contexte.
+    private func assertEverythingFits(_ context: String, alerts: [(String, CGFloat)] = []) {
         let screen = app.windows.firstMatch.frame
         let isLandscape = screen.width > screen.height
         // Hauteur minimale de chaque élément, en points.
@@ -136,7 +140,7 @@ final class TripUITests: XCTestCase {
             ("partial", 140), ("total", 80), ("speed", isLandscape ? 48 : 75),
             ("correction−100", 56), ("correction−10", 56), ("correction+10", 56), ("correction+100", 56),
             ("sessionAction", 56), ("options", 44), ("gpsStatus", 14), ("sessionStatus", 14),
-        ]
+        ] + alerts
         for (identifier, height) in minimums {
             let item = element(identifier)
             XCTAssertTrue(item.exists, "\(context) : \(identifier) absent")
@@ -146,7 +150,7 @@ final class TripUITests: XCTestCase {
         for identifier in ["partial", "options", "sessionAction", "correction−100", "correction−10", "correction+10", "correction+100"] {
             XCTAssertTrue(element(identifier).isHittable, "\(context) : \(identifier) non touchable")
         }
-        let all = (minimums.map(\.0) + ["notice", "calibrationBadge"]).filter { element($0).exists }
+        let all = minimums.map(\.0)
         for (index, one) in all.enumerated() {
             for other in all[(index + 1)...] {
                 let overlap = element(one).frame.intersection(element(other).frame)
@@ -187,6 +191,7 @@ final class TripUITests: XCTestCase {
 
     func test1_SessionComplete() {
         capture("portrait-arrete")
+        startVehicle()
         startSession()
         wait(40, "départ mesuré") { meters("total") > 0 }
         XCTAssertTrue(element("gpsStatus").label.contains("GPS OK"), element("gpsStatus").label)
@@ -224,6 +229,7 @@ final class TripUITests: XCTestCase {
 
         // Pause : compteurs figés, vitesse nulle, traces inaccessibles.
         app.buttons["sessionAction"].tap()
+        let pausedAt = Date.now
         let paused = (meters("total"), meters("partial"))
         pause(5)
         XCTAssertEqual(meters("total"), paused.0)
@@ -242,8 +248,9 @@ final class TripUITests: XCTestCase {
         app.alerts.buttons["Annuler"].tap()
         XCTAssertEqual(app.buttons["sessionAction"].label, "REPRISE")
 
-        // Reprise : plus de 150 m roulés pendant la pause ne sont pas rattrapés (I-12), et
+        // Reprise : plus de 180 m roulés pendant la pause ne sont pas rattrapés (I-12), et
         // la mesure repart aussitôt.
+        pause(max(0, 12 - Date.now.timeIntervalSince(pausedAt)))
         app.buttons["sessionAction"].tap()
         wait(20, "mesure reprise") { meters("total") > paused.0 }
         XCTAssertLessThan(meters("total") - paused.0, 100)
@@ -270,10 +277,12 @@ final class TripUITests: XCTestCase {
     /// L'application ne quitte pas la mesure quand l'écran passe à autre chose, et une
     /// fermeture brutale ne perd pas la session.
     func test2_ArrierePlanEtFermeture() {
+        startVehicle()
         startSession()
         wait(40, "départ mesuré") { meters("total") > 0 }
         let before = meters("total")
         XCUIDevice.shared.press(.home)
+        wait(10, "passage en arrière-plan") { app.state != .runningForeground }
         pause(20)
         app.activate()
         wait(5, "retour") { app.buttons["sessionAction"].exists }
@@ -309,8 +318,7 @@ final class TripUITests: XCTestCase {
         XCTAssertEqual(meters("partial"), 1000)
     }
 
-    /// Joué sur plusieurs tailles d'iPhone, dans le cas le plus chargé : alerte, calibration
-    /// et distances à quatre chiffres.
+    /// Joué sur plusieurs tailles d'iPhone, avec une alerte et une calibration affichées.
     func test4_Disposition() {
         let model = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] ?? "iPhone"
         for _ in 0..<12 { app.buttons["correction+100"].tap() }
@@ -320,9 +328,11 @@ final class TripUITests: XCTestCase {
         startSession()
         app.buttons["sessionAction"].tap()
         XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
+        let ordinaryWidth = element("notice").frame.width
+        let alerts: [(String, CGFloat)] = [("notice", 34), ("calibrationBadge", 14)]
         for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
             rotate(orientation)
-            assertEverythingFits("\(model) \(name)")
+            assertEverythingFits("\(model) \(name)", alerts: alerts)
             capture("\(model) \(name)")
         }
 
@@ -331,9 +341,11 @@ final class TripUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
+        XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
+        XCTAssertGreaterThan(element("notice").frame.width, ordinaryWidth * 1.05, "Taille de texte non appliquée")
         for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
             rotate(orientation)
-            assertEverythingFits("\(model) \(name), grand texte")
+            assertEverythingFits("\(model) \(name), grand texte", alerts: alerts)
             capture("\(model) \(name) grand texte")
         }
         rotate(.portrait)

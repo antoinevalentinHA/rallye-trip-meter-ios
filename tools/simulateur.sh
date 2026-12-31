@@ -7,7 +7,7 @@
 #   tools/simulateur.sh compiler         application et tests, pour simulateur
 #   tools/simulateur.sh compiler-iphone  Release arm64, sans signature (preuve de compilation)
 #   tools/simulateur.sh unitaires        cœur, banc de conformité et tests hébergés
-#   tools/simulateur.sh interface        parcours réels, position simulée à 15 m/s
+#   tools/simulateur.sh interface        parcours réels, position simulée à 15 m/s (Xcode 26)
 #   tools/simulateur.sh petit | grand    disposition sur petit et grand iPhone, portrait et paysage
 #   tools/simulateur.sh captures         extrait les captures des résultats
 #
@@ -48,10 +48,13 @@ start_device() { # simulateur
     limit=$((8 * $(sysctl -n hw.ncpu)))
     for attempt in $(seq 0 48); do
         load="$(sysctl -n vm.loadavg | awk '{ print int($2) }')"
-        [[ $load -ge $limit ]] || break
+        if [[ $load -lt $limit ]]; then
+            echo "Mac au calme : charge $load, après $((attempt * 15)) s d'attente"
+            return 0
+        fi
         sleep 15
     done
-    echo "Simulateur prêt, charge $load après $((attempt * 15)) s d'attente"
+    echo "Mac encore chargé après 12 min : charge $load. Les délais des essais peuvent être dépassés."
 }
 
 # Journaux écrits par l'application pendant les essais : ce que Core Location a livré.
@@ -94,7 +97,7 @@ run_tests() { # nom, nombre minimal d'essais, simulateur, action et options xcod
     set -e
     grep -E "error:|✘|✔ Test run|Executed|DIAGNOSTIC|Test Case.*(passed|failed)|\*\* TEST" "$reports/$name.log" | sort -u | head -80 || true
     # Un échec de lancement ne contient aucune de ces lignes : montrer la fin du journal.
-    [[ $status -eq 0 ]] || tail -80 "$reports/$name.log"
+    [[ $status -eq 0 ]] || grep -v "Setting simulated location" "$reports/$name.log" | tail -80 || true
     # Une sélection vide réussit sans rien exécuter : le nombre d'essais est donc exigé.
     xcrun xcresulttool get test-results summary --path "$reports/$name.xcresult" --compact \
         > "$reports/$name.json" || return 1

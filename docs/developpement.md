@@ -34,7 +34,7 @@ Une référence ne se modifie jamais à la main. `oracle_application.py` est éc
 
 ## L'application, sous macOS
 
-Xcode 16 ou plus.
+Xcode 16 ou plus ; Xcode 26 pour `interface`, car les simulateurs iOS 18 ne livrent [qu'une position](decisions.md).
 
 ```sh
 tools/simulateur.sh compiler      # d'abord
@@ -52,7 +52,7 @@ tools/simulateur.sh captures      # images dans reports/captures/
 | Application iOS | macOS | compilation, tests sur simulateur, captures, banc avec la bibliothèque mathématique d'Apple |
 | Mutation | Linux | chaque règle critique violée doit faire échouer un test |
 
-Les rapports et captures sont joints à chaque exécution.
+Les rapports et captures sont joints à chaque exécution. Les dernières captures sont aussi sur la branche `captures`.
 
 ## Avant de fusionner
 
