@@ -328,7 +328,7 @@ final class TripUITests: XCTestCase {
         startSession()
         app.buttons["sessionAction"].tap()
         XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
-        let ordinaryWidth = element("notice").frame.width
+        let ordinaryWidth = element("options").frame.width
         let alerts: [(String, CGFloat)] = [("notice", 34), ("calibrationBadge", 14)]
         for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
             rotate(orientation)
@@ -342,7 +342,7 @@ final class TripUITests: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         XCTAssertEqual(element("notice").label, "SESSION EN PAUSE")
-        XCTAssertGreaterThan(element("notice").frame.width, ordinaryWidth * 1.05, "Taille de texte non appliquée")
+        XCTAssertGreaterThan(element("options").frame.width, ordinaryWidth * 1.1, "Taille de texte non appliquée")
         for (orientation, name) in [(UIDeviceOrientation.portrait, "portrait"), (.landscapeRight, "paysage")] {
             rotate(orientation)
             assertEverythingFits("\(model) \(name), grand texte", alerts: alerts)
