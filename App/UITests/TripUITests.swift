@@ -49,7 +49,6 @@ final class Sonde: XCTestCase {
     }
 
     private func drive(_ name: String) {
-        print("SONDE \(name) prise en charge \(XCUIDevice.shared.supportsPressureInteraction)")
         start(); observe(name)
         app.terminate(); app.launch(); print("SONDE \(name) relancée")
         start(); observe(name + " bis"); stop()
