@@ -50,6 +50,8 @@ Chaque règle critique est violée à dessein par `tools/mutation.py`. Un test q
 
 Le 30 décembre 2026, GitHub n'attribuait pas d'exécuteur macOS arm64 au dépôt, faute de capacité. La chaîne iOS utilise donc `macos-15-intel`. Le simulateur y tourne en x86_64 ; l'application compilée pour iPhone reste arm64. À revoir quand GitHub retirera ces machines.
 
+Les essais couvrent iOS 18.5 (Xcode 16.4) et iOS 26.2 (Xcode 26.3). Les parcours tournent sur la seconde version : le simulateur iOS 18.5 ne livre qu'une position par abonnement, quel que soit le réglage de Core Location, alors que celui d'iOS 26.2 en livre une par seconde à la même application.
+
 ## 12. Dire quand la distance n'est pas fiable
 
 Le filtre est commun aux deux applications : iOS ne le corrige pas. Mais il sait quand ses conditions d'emploi ne sont pas réunies, et l'écran le dit : « DISTANCE NON MESURÉE », « DISTANCE INCOMPLÈTE » ou « DISTANCE INCERTAINE ».

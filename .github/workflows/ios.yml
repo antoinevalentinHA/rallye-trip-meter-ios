@@ -30,20 +30,29 @@ jobs:
     # Mac Intel : le 30 décembre 2026, les exécuteurs arm64 (macos-15) n'étaient pas
     # attribués, faute de capacité. L'application compilée pour iPhone reste arm64.
     runs-on: macos-15-intel
+    # Deux versions d'iOS sont couvertes : 18.5 et 26.2. Les essais qui ont besoin de
+    # positions tournent sur la seconde : le simulateur 18.5 n'en livre qu'une.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
           - campagne: unitaires
+            xcode: "16.4"
             nom: Tests du cœur, conformité et application sur iOS
           - campagne: interface
+            xcode: "26.3"
             nom: Parcours sur simulateur
           - campagne: petit
+            xcode: "16.4"
             nom: Disposition sur petit iPhone
           - campagne: grand
+            xcode: "26.3"
             nom: Disposition sur grand iPhone
           - campagne: iphone
+            xcode: "26.3"
             nom: Compilation pour iPhone (non signée) et banc sur macOS
     steps:
       - uses: actions/checkout@v4

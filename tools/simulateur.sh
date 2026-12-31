@@ -128,16 +128,9 @@ unitaires)
 interface)
     device="$(main_device)"
     xcrun simctl bootstatus "$device" -b > /dev/null
-    rm -f "$reports/interface.log"
-    # Ouvrir une session d'essais arrête le trajet simulé : il part avec le premier essai.
-    (
-        until grep -qs "Test Case .* started" "$reports/interface.log"; do sleep 1; done
-        start_route "$device"
-    ) &
-    route=$!
+    start_route "$device"
     status=0
     run_app_tests interface 5 "$device" RallyeTripMeterUITests || status=$?
-    kill "$route" 2> /dev/null || true
     xcrun simctl location "$device" clear
     collect_logs "$device" || true
     exit "$status"
