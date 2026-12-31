@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Antoine VALENTIN
 """Mutation ciblée : chaque règle critique est violée à dessein, les tests doivent échouer.
 
-Usage : tools/mutation.py [--jobs N] [--report fichier.md] [--only texte]
+Usage : tools/mutation.py [--jobs N] [--report fichier.md] [--only texte] [--part 1/4]
 
 Le dépôt n'est jamais modifié : le travail se fait sur des copies temporaires. Pour
 chaque mutant, le rapport distingue les tests contractuels du banc Android/iOS, afin de
@@ -214,9 +214,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--report", type=Path)
-    parser.add_argument("--only", default="")
+    parser.add_argument("--only", default="", help="seulement les règles dont le nom contient ce texte")
+    parser.add_argument("--part", default="1/1", help="une part sur N, pour répartir la campagne sur N machines")
     options = parser.parse_args()
-    selected = [m for m in MUTANTS if options.only.lower() in m[0].lower()]
+    part, parts = map(int, options.part.split("/"))
+    if not 1 <= part <= parts:
+        parser.error("--part attend une valeur comme 2/4")
+    selected = [m for m in MUTANTS if options.only.lower() in m[0].lower()][part - 1::parts]
+    if not selected:
+        parser.error("aucun mutant ne correspond")
 
     with tempfile.TemporaryDirectory(prefix="mutation-") as temporary:
         copies = Queue()
@@ -249,7 +255,7 @@ def main():
         rows = [f"| {rule} | {status} | {detail} |" for rule, status, detail in results]
         options.report.parent.mkdir(parents=True, exist_ok=True)
         options.report.write_text("\n".join([
-            "# Rapport de mutation", "",
+            "# Rapport de mutation" + (f", part {options.part}" if parts > 1 else ""), "",
             f"**{len(results) - len(alive)}/{len(results)} mutants tués.** Généré par `tools/mutation.py`.", "",
             "| Règle violée | Résultat | Détectée par |", "|---|---|---|", *rows, "",
         ]), encoding="utf-8")

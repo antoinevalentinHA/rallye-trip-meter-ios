@@ -1,13 +1,13 @@
 # État du projet
 
-Version 0.1.0, non publiée, au 30 décembre 2026. Ce document dit ce qui est fait et ce qui reste à démontrer ; les preuves sont dans la [matrice](conformite/matrice.md) et les [résultats](conformite/resultats.md).
+Version 0.1.0, non publiée, au 31 décembre 2026. Ce document dit ce qui est fait et ce qui reste à démontrer ; les preuves sont dans la [matrice](conformite/matrice.md) et les [résultats](conformite/resultats.md).
 
 | Niveau | Ce qui l'a atteint |
 |---|---|
 | Écrit | Toutes les fonctions de la version Android de référence |
-| Compilé | Le cœur, sous Linux. L'application : compilation Xcode en cours de mise au point |
-| Testé automatiquement | Le cœur (tests, banc Android/iOS, mutation) |
-| Exécuté sur simulateur | Pas encore |
+| Compilé | Le cœur sous Linux et macOS ; l'application pour simulateur, et pour iPhone sans signature |
+| Testé automatiquement | Le cœur (tests, banc Android/iOS, mutation) ; l'application (tests unitaires et d'interface) |
+| Exécuté sur simulateur | L'application : parcours complet, arrière-plan, fermeture, dispositions portrait et paysage, sur iOS 18.5 et 26.2 |
 | Validé sur un véritable iPhone | **Rien** |
 | Validé sur route, exactitude | **Rien** |
 
